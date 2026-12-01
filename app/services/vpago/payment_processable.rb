@@ -38,9 +38,7 @@ module Vpago
       )
     end
 
-    def user_informer
-      @user_informer ||= ::Vpago::UserInformers::Firebase.new(@payment.order)
-    end
+    def user_informer = @payment.user_informer
 
     def success?
       @error.nil?

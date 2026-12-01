@@ -1,7 +1,7 @@
 require 'spec_helper'
 
 RSpec.describe Vpago::OrderProcessor do
-  let(:user_informer) { ::Vpago::UserInformers::Firebase.new(order) }
+  let(:user_informer) { order.user_informer }
   let(:order) { create(:order_with_line_items, state: :payment) }
 
   subject { described_class.new(order: order) }

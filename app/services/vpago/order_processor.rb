@@ -81,7 +81,7 @@ module Vpago
     end
 
     def user_informer
-      @user_informer ||= ::Vpago::UserInformers::Firebase.new(@order)
+      @user_informer ||= @order.user_informer
     end
 
     def failure(error)

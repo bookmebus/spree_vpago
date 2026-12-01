@@ -41,9 +41,9 @@ class Spree::VpagoPaymentSource < Spree::Base
 
   # The flow is as follows: payment authorized -> order completed -> capture the amount -> end.
   def can_capture?(payment)
-    # Capture action should be triggered when the order is completed/secured for the user.
-    # Otherwise, we don't need to capture the payment as the order is not completed.
-    return false unless payment.order.completed?
+    # Capture action should be triggered when the payment's work (the order, a reschedule…) allows it, which is
+    # normally once it's completed/secured for the user (see Vpago::PaymentAdapters::Base#can_capture?).
+    return false unless payment.payment_adapter.can_capture?
 
     # Most likely the payment is already captured, so we don't need to capture it again.
     return false if payment.completed?
@@ -56,7 +56,7 @@ class Spree::VpagoPaymentSource < Spree::Base
   # `failed` too: a pre-auth whose capture failed before captures stopped failing the payment is left there, and
   # only this action can still complete it, since it completes nothing unless ABA confirms the full capture.
   def can_sync_capture?(payment)
-    return false unless payment.order.completed? && payment.payment_method.enable_pre_auth?
+    return false unless payment.payment_adapter.completed? && payment.payment_method.enable_pre_auth?
 
     payment.pending? || payment.processing? || payment.failed?
   end
@@ -68,9 +68,9 @@ class Spree::VpagoPaymentSource < Spree::Base
   def can_cancel?(payment)
     return false unless payment.vattanac_mini_app_payment? || payment.true_money_payment?
 
-    # Cancel action is triggered when an order fails to complete.
-    # So if the order somehow completes, we do not need to cancel the payment.
-    return false if payment.order.completed?
+    # Cancel action is triggered when the payment's work fails to complete.
+    # So if it somehow completes, we do not need to cancel the payment.
+    return false if payment.payment_adapter.completed?
 
     # Most likely the payment is already canceled/voided, so we don't need to cancel it again.
     return false if payment.void?

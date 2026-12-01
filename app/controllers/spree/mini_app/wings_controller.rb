@@ -41,7 +41,7 @@ module Spree
 
         return render json: { status: 'not_found' }, status: :not_found if payment.nil?
 
-        ::Vpago::PaymentProcessorJob.perform_later(payment_number: payment.number) unless payment.order.paid?
+        ::Vpago::PaymentProcessorJob.perform_later(payment_number: payment.number) unless payment.payment_adapter.settled?
 
         render json: { status: 'ok' }, status: :ok
       end

@@ -13,7 +13,7 @@ module Spree
 
         @payment.reload
 
-        if @payment.order.completed?
+        if @payment.payment_adapter.completed?
           flash[:success] = Spree.t(:successfully_updated, resource: Spree.t(:payments))
         else
           flash[:error] = Spree.t(:unsuccessfully_updated, resource: Spree.t(:payments))
