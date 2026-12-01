@@ -3,7 +3,7 @@ require 'spec_helper'
 RSpec.describe Vpago::PaymentProcessable do
   include ActiveJob::TestHelper
 
-  let(:user_informer) { ::Vpago::UserInformers::Firebase.new(payment.order) }
+  let(:user_informer) { payment.order.user_informer }
 
   let(:order) { create(:order_with_line_items, state: :payment) }
   let(:payment) { create(:payway_v2_payment, number: 'PJ0MYD2Y', order: order) }

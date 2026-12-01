@@ -19,7 +19,7 @@ RSpec.describe Vpago::UserInformers::Firebase do
     let(:step_doc_ref) { double(:step_doc_ref) }
     let(:now) { Time.current }
 
-    subject { described_class.new(order) }
+    subject { described_class.new(Vpago::PaymentAdapters::Order.for_order(order)) }
 
     before { allow(Time).to receive(:current).and_return(now) }
 
@@ -38,7 +38,7 @@ RSpec.describe Vpago::UserInformers::Firebase do
     let(:order) { create(:order_with_line_items) }
     let(:firestore_reference) { double(:firestore_reference, set: nil) }
 
-    subject { described_class.new(order) }
+    subject { described_class.new(Vpago::PaymentAdapters::Order.for_order(order)) }
 
     before do
       allow(subject).to receive(:firestore_reference).and_return(firestore_reference)
@@ -78,11 +78,12 @@ RSpec.describe Vpago::UserInformers::Firebase do
         reason_message: 'This is reaason why error',
         order_state: order.state,
         payment_state: order.payment_state,
+        completed: false,
         updated_at: now
       }
     end
 
-    subject { described_class.new(order) }
+    subject { described_class.new(Vpago::PaymentAdapters::Order.for_order(order)) }
 
     before do
       allow(Time).to receive(:current).and_return(now)
@@ -102,6 +103,57 @@ RSpec.describe Vpago::UserInformers::Firebase do
       expect(history_doc_ref).to receive(:set).with(data)
 
       subject.notify(:my_message_code, processing, :unable_to_connect_to_gateway, 'This is reaason why error')
+    end
+  end
+
+  describe 'with a payment adapter' do
+    let(:order) { create(:order_with_line_items) }
+    let(:payment) { create(:payway_v2_payment, order: order, adapter_class: 'Vpago::SpecSupport::WorkAdapter') }
+    let(:adapter) { payment.payment_adapter }
+    let(:firestore_reference) { double(:firestore_reference, set: nil) }
+
+    subject { adapter.user_informer }
+
+    before do
+      order.update_columns(state: 'complete', completed_at: Time.current)
+      allow(subject).to receive(:firestore_reference).and_return(firestore_reference)
+      allow(firestore_reference).to receive(:col).and_return(double(doc: double(set: nil)))
+    end
+
+    it "reports the adapter's work, not the already-complete order, as completed" do
+      subject.payment_is_processing(processing: true)
+
+      expect(firestore_reference).to have_received(:set).with(hash_including(order_state: 'complete', completed: false), merge: true)
+      expect(firestore_reference).to have_received(:set).with(hash_excluding(:expected_steps), merge: true)
+    end
+
+    it 'reports completed once the work is done' do
+      adapter.complete!
+
+      subject.order_is_completed(processing: false)
+
+      expect(firestore_reference).to have_received(:set).with(hash_including(completed: true, expected_steps: []), merge: true)
+    end
+  end
+
+  describe '#firestore_reference with a payment adapter' do
+    let(:payment) { create(:payway_v2_payment, adapter_class: 'Vpago::SpecSupport::WorkAdapter') }
+    let(:firestore) { double(:firestore) }
+    let(:cart_ref) { double(:cart_ref) }
+    let(:date_ref) { double(:date_ref) }
+    let(:document) { double(:document) }
+
+    subject { payment.payment_adapter.user_informer }
+
+    it "uses the payment's own document, so a status left on the order's can't read as this payment's" do
+      allow(subject).to receive(:firestore).and_return(firestore)
+      statuses_ref = double(:statuses_ref)
+      expect(firestore).to receive(:col).with('statuses').and_return(statuses_ref)
+      expect(statuses_ref).to receive(:doc).with('cart').and_return(cart_ref)
+      expect(cart_ref).to receive(:col).with(payment.created_at.strftime('%Y-%m-%d')).and_return(date_ref)
+      expect(date_ref).to receive(:doc).with(payment.number).and_return(document)
+
+      expect(subject.firestore_reference).to be(document)
     end
   end
 end

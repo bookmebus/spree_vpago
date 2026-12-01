@@ -3,7 +3,7 @@ require 'spec_helper'
 RSpec.describe Vpago::PaymentProcessor do
   include ActiveJob::TestHelper
 
-  let(:user_informer) { ::Vpago::UserInformers::Firebase.new(payment.order) }
+  let(:user_informer) { payment.order.user_informer }
 
   let(:order) { create(:order_with_line_items, state: :payment) }
   let(:payment) { create(:payway_v2_payment, number: 'PJ0MYD2Y', order: order) }
@@ -209,6 +209,24 @@ RSpec.describe Vpago::PaymentProcessor do
   
         subject.send(:process_order!)
       end
+    end
+  end
+
+  describe "#process_order! with a payment's own adapter" do
+    let(:payment) do
+      create(:payway_v2_payment, number: 'PJ0MYD2Y', order: order, state: :completed, adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+    end
+
+    before { order.update_columns(state: 'complete', completed_at: 1.day.ago) }
+
+    it 'runs the adapter instead of completing the order through checkout' do
+      expect(Spree::Checkout::Complete).not_to receive(:new)
+      allow(user_informer).to receive(:order_is_processing)
+      expect(subject).to receive(:handle_order_process_completed)
+
+      subject.send(:process_order!)
+
+      expect(payment.payment_adapter).to be_completed
     end
   end
 
