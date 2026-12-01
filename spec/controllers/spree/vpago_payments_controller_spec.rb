@@ -133,6 +133,28 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
         expect(response).to redirect_to(payment.success_url)
       end
     end
+
+    context "when the payment's adapter has work left on an already-complete order" do
+      before do
+        payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+        allow_any_instance_of(Vpago::UserInformers::Firebase).to receive(:document_reference_path).and_return('/statuses/cart/2026-12-01/PJ0MYD2Y')
+      end
+
+      it 'stays on the processing page instead of reporting the complete order as success' do
+        get '/vpago_payments/processing', params: params
+
+        expect(response).to have_http_status(:ok)
+        expect(response).to render_template('spree/vpago_shared/processing')
+      end
+
+      it 'redirects to success once the work is done' do
+        payment.payment_adapter.complete!
+
+        get '/vpago_payments/processing', params: params
+
+        expect(response).to redirect_to(payment.success_url)
+      end
+    end
   end
 
   describe 'GET #success' do
@@ -153,6 +175,15 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('window.parent.postMessage("order_is_completed", "*")')
+    end
+
+    it "refuses while the payment's adapter has work left, even though the order is complete" do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+
+      get '/vpago_payments/success', params: params
+
+      expect(response.body).not_to include('order_is_completed')
+      expect(response).to have_http_status(:not_found)
     end
   end
 end

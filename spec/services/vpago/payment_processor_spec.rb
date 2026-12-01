@@ -212,6 +212,24 @@ RSpec.describe Vpago::PaymentProcessor do
     end
   end
 
+  describe "#process_order! with a payment's own adapter" do
+    let(:payment) do
+      create(:payway_v2_payment, number: 'PJ0MYD2Y', order: order, state: :completed, adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+    end
+
+    before { order.update_columns(state: 'complete', completed_at: 1.day.ago) }
+
+    it 'runs the adapter instead of completing the order through checkout' do
+      expect(Spree::Checkout::Complete).not_to receive(:new)
+      allow(user_informer).to receive(:order_is_processing)
+      expect(subject).to receive(:handle_order_process_completed)
+
+      subject.send(:process_order!)
+
+      expect(payment.payment_adapter).to be_completed
+    end
+  end
+
   describe '#handle_order_process_completed' do
     it 'enqueues capture payment if available and informs user order is completed' do
       expect(subject).to receive(:enqueue_capture_payment_if_available!)

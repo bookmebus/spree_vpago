@@ -95,8 +95,22 @@ module Vpago
       gateway_error(ActiveMerchant::ConnectionError.new(e.message, e))
     end
 
-    def user_informer
-      @user_informer ||= ::Vpago::UserInformers::Firebase.new(order)
+    def user_informer = payment_adapter.user_informer
+
+    # What this payment is for (see Vpago::PaymentAdapters::Base). Set once, by whoever creates the payment,
+    # in `adapter_class`; blank is the checkout payment. An unknown class raises rather than falling back to
+    # Order, which would report a complete order as this payment's success.
+    def payment_adapter
+      @payment_adapter ||= payment_adapter_class.new(self)
+    end
+
+    def payment_adapter_class
+      return ::Vpago::PaymentAdapters::Order if adapter_class.blank?
+
+      klass = adapter_class.safe_constantize
+      return klass if klass.is_a?(Class) && klass < ::Vpago::PaymentAdapters::Base
+
+      raise ArgumentError, "Invalid payment adapter_class: #{adapter_class}"
     end
 
     def url_constructor

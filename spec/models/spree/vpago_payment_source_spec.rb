@@ -107,6 +107,17 @@ RSpec.describe Spree::VpagoPaymentSource, type: :model do
       end
     end
 
+    context "when the order is complete but the payment's own work is not done" do
+      before do
+        order.update!(state: 'complete', completed_at: Time.current)
+        payment.update!(state: 'pending', adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+      end
+
+      it 'returns false, so nothing is captured before it is delivered' do
+        expect(payment_source.can_capture?(payment)).to be false
+      end
+    end
+
     context 'when payment is already completed' do
       before do
         order.update!(state: 'complete', completed_at: Time.current)
@@ -199,6 +210,17 @@ RSpec.describe Spree::VpagoPaymentSource, type: :model do
 
         it 'returns false' do
           expect(payment_source.can_cancel?(payment)).to be false
+        end
+      end
+
+      context "when the order is complete but the payment's own work failed" do
+        before do
+          order.update!(state: 'complete', completed_at: Time.current)
+          payment.update!(state: 'completed', adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+        end
+
+        it 'returns true, so the money is refunded' do
+          expect(payment_source.can_cancel?(payment)).to be true
         end
       end
 
