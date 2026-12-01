@@ -60,8 +60,10 @@ module Vpago
         @payment.payment_method.check_transaction(@payment)
       end
 
+      # The payment's adapter decides: the order's line items for a checkout payment, but not for a payment on
+      # an already-complete order, whose booked line items say nothing about what it pays for.
       def items_eligible?
-        @payment&.order&.line_items&.all?(&:sufficient_stock?) == true # rubocop:disable Style/SafeNavigationChainLength
+        @payment.payment_adapter.eligible?
       end
     end
   end

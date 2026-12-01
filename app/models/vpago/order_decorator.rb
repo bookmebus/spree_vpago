@@ -20,7 +20,7 @@ module Vpago
     # no Spree::Payment is involved, so this mirrors Vpago::PaymentDecorator#user_informer /
     # #url_constructor but keyed on the order directly instead of a payment.
     def user_informer
-      @user_informer ||= ::Vpago::UserInformers::Firebase.new(self)
+      @user_informer ||= ::Vpago::PaymentAdapters::Order.for_order(self).user_informer
     end
 
     def order_url_constructor
