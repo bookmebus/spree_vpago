@@ -184,4 +184,36 @@ RSpec.describe Vpago::PaymentDecorator do
       expect(payment.reload.awaiting_pre_auth_capture?).to be false
     end
   end
+
+  describe '#payment_adapter' do
+    it 'is Order when adapter_class is blank' do
+      expect(payment.payment_adapter).to be_a(Vpago::PaymentAdapters::Order)
+    end
+
+    it 'builds the class named in adapter_class' do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+
+      expect(payment.reload.payment_adapter).to be_a(Vpago::SpecSupport::WorkAdapter)
+      expect(payment.payment_adapter.payment).to eq(payment)
+    end
+
+    it 'raises for a class that is not an adapter, rather than treating the payment as the order' do
+      payment.update_columns(adapter_class: 'Spree::Order')
+
+      expect { payment.reload.payment_adapter }.to raise_error(ArgumentError, /Spree::Order/)
+    end
+
+    it 'raises for an unknown class' do
+      payment.update_columns(adapter_class: 'Nope::Missing')
+
+      expect { payment.reload.payment_adapter }.to raise_error(ArgumentError, /Nope::Missing/)
+    end
+
+    it "informs the user through the adapter's informer" do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+      payment.reload
+
+      expect(payment.user_informer).to be(payment.payment_adapter.user_informer)
+    end
+  end
 end

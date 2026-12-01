@@ -55,7 +55,7 @@ module Vpago
 
       def transition_to_failed!
         @payment.failure! unless @payment.failed?
-        @payment.order.update(state: 'payment')
+        @payment.payment_adapter.payment_failed!
 
         notify_failed_payment
       end
@@ -68,12 +68,11 @@ module Vpago
         @payment.complete! unless @payment.completed?
       end
 
+      # Same completer as PaymentProcessor: the order goes through Spree's checkout, or, for a payment on an
+      # already-complete order, its own work runs.
       def complete_order!
-        return if @payment.order.completed?
-
-        order = @payment.order
-        order.finalize!
-        order.update(state: 'complete', completed_at: Time.zone.now)
+        result = @payment.payment_adapter.complete!
+        @error_message ||= result.error.to_s if result.failure?
       end
 
       def notify_failed_payment

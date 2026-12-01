@@ -44,15 +44,15 @@ module Vpago
       end
     end
 
-    # If this job retries, we run this method/completer again even if the order is already completed.
-    # This ensures flow consistency. The completer will return success & this method will call handle_order_process_completed,
-    # which will enqueue a capture payment if available.
+    # If this job retries, we run this method/completer again even if the payment's work is already done.
+    # This ensures flow consistency. The adapter's completer returns success & this method will call
+    # handle_order_process_completed, which will enqueue a capture payment if available.
     def process_order!
       log_process('process_order!') do
-        # On a re-run for a completed pre-auth order (ABA pushback, page reload) this message would carry
-        # order_state=complete, which the processing page treats as success before the money is captured.
+        # On a re-run for a completed pre-auth payment (ABA pushback, page reload) this message would carry
+        # completed=true, which the processing page treats as success before the money is captured.
         user_informer.order_is_processing(processing: true) unless awaiting_pre_auth_capture?
-        completer = Spree::Checkout::Complete.new.call(order: @payment.order)
+        completer = @payment.payment_adapter.complete!
 
         if completer.success?
           handle_order_process_completed
@@ -83,7 +83,7 @@ module Vpago
     end
 
     def awaiting_pre_auth_capture?
-      @payment.reload.awaiting_pre_auth_capture? && @payment.order.complete?
+      @payment.reload.awaiting_pre_auth_capture? && @payment.payment_adapter.completed?
     end
 
     def handle_order_process_failure(reason_code, reason_message = nil)

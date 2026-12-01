@@ -5,8 +5,11 @@ module Vpago
     class Firebase
       attr_accessor :order
 
-      def initialize(order)
+      # `adapter` (a PaymentAdapters::Base) decides which document is written and what counts as completed;
+      # without one (the order flow, Vpago::OrderProcessor) it is the order's document and state.
+      def initialize(order, adapter: nil)
         @order = order
+        @adapter = adapter
       end
 
       def payment_is_processing(processing:) = notify(:payment_is_processing, processing)
@@ -28,6 +31,7 @@ module Vpago
 
       def notify(message_code, processing, reason_code = nil, reason_message = nil)
         order.reload
+        completed = completed?
 
         data = {
           processing: processing,
@@ -36,9 +40,12 @@ module Vpago
           reason_message: reason_message,
           order_state: order.state,
           payment_state: order.payment_state,
+          # What the page treats as success (with the capture codes). Not order_state: a payment on an
+          # already-complete order is done only when its own work is.
+          completed: completed,
           # The steps the page waits for after completion. Re-read on every write, so it can only lag
           # behind a step that already finished — whose own document under steps/ says so.
-          expected_steps: (order.pending_completion_steps if order.complete?),
+          expected_steps: (pending_completion_steps if completed),
           updated_at: Time.current
         }.compact
 
@@ -47,11 +54,11 @@ module Vpago
       end
 
       def firestore_reference
-        order_created_date = order.created_at.strftime('%Y-%m-%d')
+        created_at, document_id = @adapter ? @adapter.status_document : [order.created_at, order.number]
         @firestore_reference ||= firestore.col('statuses')
                                           .doc('cart')
-                                          .col(order_created_date)
-                                          .doc(order.number)
+                                          .col(created_at.strftime('%Y-%m-%d'))
+                                          .doc(document_id)
       end
 
       def document_reference_path
@@ -65,6 +72,12 @@ module Vpago
       def service_account
         @service_account ||= Rails.application.credentials.cloud_firestore_service_account
       end
+
+      private
+
+      def completed? = @adapter ? @adapter.completed? : order.complete?
+
+      def pending_completion_steps = @adapter ? @adapter.pending_completion_steps : order.pending_completion_steps
     end
   end
 end

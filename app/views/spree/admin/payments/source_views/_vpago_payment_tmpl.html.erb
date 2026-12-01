@@ -87,7 +87,7 @@
         <td><%= payment.source.updated_at %></td>
       </tr>
 
-      <% if !payment.order.completed? && manual_update_payment_url.present? %>
+      <% if !payment.payment_adapter.completed? && manual_update_payment_url.present? %>
         <tr>
           <th><%= Spree.t('vpago.payments.manually_mark') %></th>
           <td>

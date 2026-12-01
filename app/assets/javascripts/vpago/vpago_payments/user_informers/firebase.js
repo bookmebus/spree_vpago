@@ -13929,7 +13929,8 @@ This typically indicates that your device does not have a healthy Internet conne
     });
   }
   function isOrderCompleted(data) {
-    return data?.["order_state"] === "complete" && !CAPTURE_PENDING_CODES.includes(data["message_code"]);
+    const completed = data?.["completed"] ?? data?.["order_state"] === "complete";
+    return completed === true && !CAPTURE_PENDING_CODES.includes(data["message_code"]);
   }
   window.listenToProcessingState = listenToProcessingState;
 })();
