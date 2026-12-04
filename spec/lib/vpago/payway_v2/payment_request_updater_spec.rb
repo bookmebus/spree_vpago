@@ -19,6 +19,38 @@ RSpec.describe Vpago::PaywayV2::PaymentRequestUpdater, type: :model do
     end
   end
 
+  describe 'a payment on an already-complete order' do
+    it "checks the gateway instead of failing the payment over the booked line items' stock" do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+      allow(order.line_items).to receive(:all?).and_return(false)
+      checker = double(:checker, success?: false, failed?: false)
+      expect_any_instance_of(gateway.class).to receive(:check_transaction).and_return(checker)
+
+      Vpago::PaywayV2::PaymentRequestUpdater.new(payment.reload, updated_by_user_id: user.id).call
+
+      expect(payment.reload.state).to eq('processing')
+    end
+  end
+
+  describe 'an already-paid order' do
+    let(:checker) { double(:checker, success?: false, failed?: false) }
+
+    before { allow(payment.order).to receive(:paid?).and_return(true) }
+
+    it 'leaves a checkout payment alone' do
+      expect_any_instance_of(gateway.class).not_to receive(:check_transaction)
+
+      Vpago::PaywayV2::PaymentRequestUpdater.new(payment, updated_by_user_id: user.id).call
+    end
+
+    it "still checks a payment whose adapter's work isn't done" do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+      expect_any_instance_of(gateway.class).to receive(:check_transaction).and_return(checker)
+
+      Vpago::PaywayV2::PaymentRequestUpdater.new(payment, updated_by_user_id: user.id).call
+    end
+  end
+
   describe 'gateway timeout' do
     it 'leaves the payment untouched instead of marking it failed' do
       allow_any_instance_of(gateway.class).to receive(:check_transaction).and_raise(Faraday::TimeoutError)

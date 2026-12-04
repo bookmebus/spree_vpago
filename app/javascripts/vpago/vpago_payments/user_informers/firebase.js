@@ -243,13 +243,16 @@ async function listenToProcessingState({
   });
 }
 
+// `completed` is the payment adapter's answer: a payment on an already-complete order (a reschedule
+// balance) is done only when its own work is. Documents written before the field existed fall back to
+// order_state.
+//
 // A pre-auth order completes on the hold, before the money is captured, so it isn't a success yet: the
 // server sends these capture codes until PaymentCapturerJob reports order_is_completed.
 function isOrderCompleted(data) {
-  return (
-    data?.["order_state"] === "complete" &&
-    !CAPTURE_PENDING_CODES.includes(data["message_code"])
-  );
+  const completed = data?.["completed"] ?? data?.["order_state"] === "complete";
+
+  return completed === true && !CAPTURE_PENDING_CODES.includes(data["message_code"]);
 }
 
 window.listenToProcessingState = listenToProcessingState;

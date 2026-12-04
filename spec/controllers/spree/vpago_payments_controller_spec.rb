@@ -16,6 +16,43 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
       end
     end
 
+    context 'when the order is already paid' do
+      let(:params) { { tran_id: payment.number, return_params: checkout.return_params } }
+
+      it 'does not process the checkout payment again' do
+        payment.update_columns(amount: order.total, state: 'completed')
+
+        expect {
+          post '/vpago_payments/process_payment', params: params
+        }.not_to have_enqueued_job(Vpago::PaymentProcessorJob)
+      end
+    end
+
+    # A payment on an already-complete order (a reschedule balance) is processed until its own work is done,
+    # whatever the order says.
+    context "when the payment's adapter has work left on an already-paid order" do
+      let(:params) { { tran_id: payment.number, return_params: checkout.return_params } }
+
+      before do
+        order.update_columns(state: 'complete', completed_at: Time.current)
+        payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter', amount: order.total, state: 'completed')
+      end
+
+      it 'processes the payment' do
+        expect {
+          post '/vpago_payments/process_payment', params: params
+        }.to have_enqueued_job(Vpago::PaymentProcessorJob).with(payment_number: payment.number)
+      end
+
+      it 'does not process it again once the work is done' do
+        payment.payment_adapter.complete!
+
+        expect {
+          post '/vpago_payments/process_payment', params: params
+        }.not_to have_enqueued_job(Vpago::PaymentProcessorJob)
+      end
+    end
+
     context 'when in reviewing mode with payway_v2' do
       let(:params) { { tran_id: payment.number, return_params: checkout.return_params } }
 
@@ -133,6 +170,28 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
         expect(response).to redirect_to(payment.success_url)
       end
     end
+
+    context "when the payment's adapter has work left on an already-complete order" do
+      before do
+        payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+        allow_any_instance_of(Vpago::UserInformers::Firebase).to receive(:document_reference_path).and_return('/statuses/cart/2026-12-01/PJ0MYD2Y')
+      end
+
+      it 'stays on the processing page instead of reporting the complete order as success' do
+        get '/vpago_payments/processing', params: params
+
+        expect(response).to have_http_status(:ok)
+        expect(response).to render_template('spree/vpago_shared/processing')
+      end
+
+      it 'redirects to success once the work is done' do
+        payment.payment_adapter.complete!
+
+        get '/vpago_payments/processing', params: params
+
+        expect(response).to redirect_to(payment.success_url)
+      end
+    end
   end
 
   describe 'GET #success' do
@@ -153,6 +212,15 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('window.parent.postMessage("order_is_completed", "*")')
+    end
+
+    it "refuses while the payment's adapter has work left, even though the order is complete" do
+      payment.update_columns(adapter_class: 'Vpago::SpecSupport::WorkAdapter')
+
+      get '/vpago_payments/success', params: params
+
+      expect(response.body).not_to include('order_is_completed')
+      expect(response).to have_http_status(:not_found)
     end
   end
 end

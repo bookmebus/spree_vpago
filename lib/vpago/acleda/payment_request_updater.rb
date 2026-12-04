@@ -2,7 +2,7 @@ module Vpago
   module Acleda
     class PaymentRequestUpdater < ::Vpago::PaymentRequestUpdater
       def call
-        return if @payment.order.paid?
+        return if @payment.payment_adapter.settled?
 
         checker = payment_status_checker
 
