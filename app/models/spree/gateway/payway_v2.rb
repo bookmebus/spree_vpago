@@ -1,7 +1,7 @@
 module Spree
   class Gateway::PaywayV2 < PaymentMethod
     ABAPAY_KHQR_DEEPLINK_OPTIONS = %w[open_both open_deeplink_only open_checkout_url_only].freeze
-    PAYMENT_OPTIONS = %w[abapay_khqr_deeplink abapay_khqr cards wechat alipay].freeze
+    PAYMENT_OPTIONS = %w[abapay_khqr_deeplink abapay_khqr cards wechat alipay google_pay].freeze
 
     preference :host, :string
     preference :api_key, :string
@@ -52,7 +52,7 @@ module Spree
 
     # override
     def support_payout?
-      preferred_payment_option.in?(%w[abapay_khqr abapay_khqr_deeplink])
+      preferred_payment_option.in?(%w[abapay_khqr abapay_khqr_deeplink google_pay])
     end
 
     # override
