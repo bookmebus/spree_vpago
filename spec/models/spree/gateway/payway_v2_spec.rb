@@ -15,10 +15,28 @@ RSpec.describe Spree::Gateway::PaywayV2, type: :model do
     it { expect(create(:payway_v2_gateway, preferred_payment_option: 'cards').support_payout?).to be false }
     it { expect(create(:payway_v2_gateway, preferred_payment_option: 'abapay_khqr').support_payout?).to be true }
     it { expect(create(:payway_v2_gateway, preferred_payment_option: 'abapay_khqr_deeplink').support_payout?).to be true }
+    it { expect(create(:payway_v2_gateway, preferred_payment_option: 'google_pay').support_payout?).to be true }
+  end
+
+  describe 'payment option validation' do
+    it 'accepts google_pay' do
+      gateway = build(:payway_v2_gateway, preferred_payment_option: 'google_pay')
+      gateway.validate
+
+      expect(gateway.errors[:preferred_payment_option]).to be_empty
+    end
+
+    it 'rejects an unknown option' do
+      gateway = build(:payway_v2_gateway, preferred_payment_option: 'apple_pay')
+      gateway.validate
+
+      expect(gateway.errors[:preferred_payment_option]).to be_present
+    end
   end
 
   describe '#support_pre_auth?' do
     it { expect(create(:payway_v2_gateway).support_pre_auth?).to be true }
+    it { expect(create(:payway_v2_gateway, preferred_payment_option: 'google_pay').support_pre_auth?).to be true }
   end
 
   describe '#enable_payout?' do
