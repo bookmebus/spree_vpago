@@ -16,6 +16,7 @@ module Vpago
     def self.prepended(base)
       base.preference :icon_name, :string, default: 'cheque'
       base.preference :app_scheme, :string
+      base.include Vpago::PaymentMethodPlatforms
       base.belongs_to :vendor, class_name: 'Spree::Vendor', optional: true, inverse_of: :payment_methods
 
       def base.vpago_payments

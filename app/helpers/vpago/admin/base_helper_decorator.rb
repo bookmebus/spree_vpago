@@ -20,6 +20,7 @@ module Vpago
           acleda_cards
           cheque
           payway_cards
+          payway_google_pay
           wingpay
           vattanac_mini_app
           vattanac
@@ -54,6 +55,8 @@ module Vpago
           return form.select(:preferred_vattanac_payment_option, available_vattanac_payment_options, {}, class: 'fullwidth select2')
         when 'preferred_acleda_v2_mode'
           return form.select(:preferred_acleda_v2_mode, available_acleda_v2_modes, {}, class: 'fullwidth select2')
+        when 'preferred_platform_bits'
+          return form.select(:platforms, Spree::PaymentMethod::PLATFORM_BITS.keys, { include_hidden: true }, multiple: true, class: 'fullwidth select2')
         end
         super
       end
