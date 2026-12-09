@@ -1,22 +1,6 @@
 Spree::Core::Engine.add_routes do
   # Add your extension routes here
 
-  resource :payway_card_popups, only: [:show]
-  resource :payway_v2_card_popups, only: [:show]
-  resource :wing_redirects, only: [:show]
-  resource :acleda_redirects, only: [:show]
-
-  resources :payway_results, only: [] do
-    collection do
-      get :success
-      get :failed
-    end
-  end
-
-  namespace :wing do
-    resources :transactions, only: [:show]
-  end
-
   namespace :mini_app do
     # ACLEDA calls POST /mini_app/acleda with { phone, first_name, last_name }
     # and receives a session-based miniAppUrl.
@@ -49,41 +33,6 @@ Spree::Core::Engine.add_routes do
       get :success
 
       match :process_order, via: %i[get post]
-    end
-  end
-
-  namespace :webhook do
-    resource :payways, only: [] do
-      match 'return', to: 'payways#return', via: %i[get post]
-      get 'continue', to: 'payways#continue'
-
-      match 'v2_return', to: 'payways#v2_return', via: %i[get post]
-      get 'v2_continue', to: 'payways#v2_continue'
-    end
-
-    resource :acledas, only: [] do
-      get 'success', to: 'acledas#success'
-      get 'error', to: 'acledas#error'
-      match 'return', to: 'acledas#return', via: :post
-    end
-
-    resource :acleda_mobiles, only: [] do
-      match 'return', to: 'acleda_mobiles#return', via: :post
-    end
-
-    resources :wings, only: [:create] do
-      match 'return', to: 'wings#return', via: %i[get post]
-    end
-  end
-
-  namespace :api, defaults: { format: 'json' } do
-    namespace :v2 do
-      namespace :storefront do
-        resource :checkout, controller: :checkout do
-          get :payment_redirect
-          patch :request_update_payment
-        end
-      end
     end
   end
 
