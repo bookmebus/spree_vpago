@@ -8,6 +8,10 @@ class Spree::VpagoPaymentSource < Spree::Base
   belongs_to :user, class_name: 'Spree::User'
   belongs_to :updated_by_user, class_name: 'Spree::User'
 
+  # A linked ABA account or card this payment charges through PayWay Credentials on File,
+  # instead of the checkout form.
+  belongs_to :saved_payment_source, class_name: 'Spree::PaymentSources::PaywayV2', optional: true
+
   has_one :payment, as: :source
 
   # validates :updated_reason, presence: true, on: :update

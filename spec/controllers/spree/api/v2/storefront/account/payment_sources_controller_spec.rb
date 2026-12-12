@@ -1,0 +1,156 @@
+require 'spec_helper'
+
+RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, type: :request do
+  let(:user) { create(:user) }
+  let(:store) { Spree::Store.default.persisted? ? Spree::Store.default : create(:store) }
+  let(:payment_method) { create(:payway_v2_gateway, stores: [store], preferred_credentials_on_file_kind: 'account') }
+  let(:base_path) { '/api/v2/storefront/account/payment_sources' }
+
+  before do
+    allow_any_instance_of(described_class).to receive(:spree_current_user).and_return(user)
+    allow_any_instance_of(described_class).to receive(:current_store).and_return(store)
+  end
+
+  describe 'GET #index' do
+    let!(:account) { create(:payway_v2_saved_payment_source, user: user, payment_method: payment_method, default: true) }
+    let!(:card) { create(:payway_v2_saved_payment_source, :card, user: user, payment_method: payment_method) }
+
+    before do
+      create(:payway_v2_saved_payment_source, user: user, state: 'removed')
+      create(:payway_v2_saved_payment_source)
+    end
+
+    it "lists the user's active items, default first, without the PayWay token" do
+      get base_path
+
+      data = JSON.parse(response.body)['data']
+      expect(data.pluck('id')).to eq [account.id.to_s, card.id.to_s]
+      expect(data.first['attributes']).to include('kind' => 'account', 'masked_number' => '*****1481', 'default' => true, 'expired' => false, 'renewable' => true)
+      expect(response.body).not_to include(account.pwt)
+      expect(response.body).not_to include('ctid')
+    end
+
+    it "sends the icon of the payment method it was linked through, so changing that icon updates it" do
+      payment_method.update!(preferred_icon_name: 'payway_abapay_khqr')
+
+      get base_path
+
+      expect(JSON.parse(response.body)['data'].first['attributes']['icon_name']).to eq 'payway_abapay_khqr'
+    end
+
+    it "offers a link option per kind the store has a method for, with that method's name and icon" do
+      payment_method.update!(name: 'ABA (saved)', preferred_icon_name: 'payway_abapay_khqr')
+
+      get base_path
+
+      expect(JSON.parse(response.body)['meta']['link_options']).to eq [
+        { 'kind' => 'account', 'name' => 'ABA (saved)', 'icon_name' => 'payway_abapay_khqr', 'payment_method_id' => payment_method.id }
+      ]
+    end
+
+    it 'still lists an item frozen in ABA Mobile, so the user can remove it' do
+      frozen = create(:payway_v2_saved_payment_source, :card, user: user, payment_method: payment_method, state: 'frozen')
+
+      get base_path
+
+      expect(JSON.parse(response.body)['data'].pluck('id')).to include(frozen.id.to_s)
+    end
+
+    it 'lists only the items usable for an order' do
+      order = create(:order, user: user, store: store, currency: 'USD')
+      account.update!(expires_at: 1.day.ago)
+
+      get base_path, params: { order_token: order.token }
+
+      expect(JSON.parse(response.body)['data'].pluck('id')).to eq [card.id.to_s]
+    end
+  end
+
+  describe 'POST #create' do
+    it 'starts linking and returns the link token' do
+      start = Spree::ServiceModule::Result.new(true, { kind: 'account', link_token: 'LT', deeplink: 'abamobilebank://link' }, nil)
+      service = instance_double(Vpago::PaymentSources::StartLink)
+      allow(Vpago::PaymentSources::StartLink).to receive(:new).and_return(service)
+      expect(service).to receive(:call).with(user: user, kind: 'account', store: store, platform: 'web').and_return(start)
+
+      post base_path, params: { kind: 'account', platform: 'web' }
+
+      expect(response).to have_http_status(:created)
+      expect(JSON.parse(response.body)).to include('link_token' => 'LT', 'deeplink' => 'abamobilebank://link')
+    end
+  end
+
+  describe 'POST #confirm' do
+    let(:attempt) { { user_id: user.id, payment_method_id: payment_method.id, kind: 'account', request_id: 'R123456789' } }
+    let(:ctid) { Vpago::PaymentSources::FindOrCreateCtid.call(user: user).value[:ctid] }
+
+    it 'returns the item once ABA issued the token' do
+      stub_credentials_client(Vpago::PaywayV2::Credentials::TokenDetails, response_body: token_details_body(pwt: 'PWT0001', ctid: ctid))
+
+      post "#{base_path}/confirm", params: { link_token: Vpago::PaymentSources::LinkToken.generate(**attempt) }
+
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body).dig('data', 'attributes', 'kind')).to eq 'account'
+    end
+
+    it 'answers 202 while the customer has not approved yet' do
+      stub_credentials_client(Vpago::PaywayV2::Credentials::TokenDetails, response_body: { status: { code: '00' }, data: {} })
+
+      post "#{base_path}/confirm", params: { link_token: Vpago::PaymentSources::LinkToken.generate(**attempt) }
+
+      expect(response).to have_http_status(:accepted)
+    end
+
+    it "refuses another user's link token" do
+      post "#{base_path}/confirm", params: { link_token: Vpago::PaymentSources::LinkToken.generate(**attempt, user_id: user.id + 1) }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+  end
+
+  describe 'PATCH #update' do
+    it 'makes the item the default' do
+      old_default = create(:payway_v2_saved_payment_source, user: user, default: true)
+      source = create(:payway_v2_saved_payment_source, user: user)
+
+      patch "#{base_path}/#{source.id}", params: { default: true }
+
+      expect(response).to have_http_status(:ok)
+      expect(source.reload.default).to be true
+      expect(old_default.reload.default).to be false
+    end
+  end
+
+  describe 'DELETE #destroy' do
+    it 'removes the item' do
+      source = create(:payway_v2_saved_payment_source, user: user)
+      stub_credentials_client(Vpago::PaywayV2::Credentials::Remove)
+
+      delete "#{base_path}/#{source.id}"
+
+      expect(response).to have_http_status(:no_content)
+      expect(source.reload).to be_removed
+    end
+
+    it "can't remove someone else's item" do
+      source = create(:payway_v2_saved_payment_source)
+
+      delete "#{base_path}/#{source.id}"
+
+      expect(response).to have_http_status(:not_found)
+      expect(source.reload).to be_active
+    end
+  end
+
+  describe 'POST #renew' do
+    it 'starts renewing the account' do
+      source = create(:payway_v2_saved_payment_source, user: user)
+      stub_credentials_client(Vpago::PaywayV2::Credentials::Renew)
+
+      post "#{base_path}/#{source.id}/renew"
+
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)['link_token']).to be_present
+    end
+  end
+end

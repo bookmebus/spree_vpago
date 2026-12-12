@@ -91,6 +91,19 @@ RSpec.describe Spree::VpagoPaymentsController, type: :request do
     end
   end
 
+  describe 'GET #checkout' do
+    let(:params) { { order_number: order.number, payment_number: payment.number, order_jwt_token: checkout.order_jwt_token } }
+
+    it 'skips the form for a saved ABA account or card, which is charged server-side' do
+      saved = create(:payway_v2_saved_payment_source, user: order.user || create(:user), payment_method: payment.payment_method)
+      payment.source.update!(saved_payment_source: saved)
+
+      get '/vpago_payments/checkout', params: params
+
+      expect(response).to redirect_to(payment.processing_url)
+    end
+  end
+
   describe 'GET #check_transaction' do
     let(:params) do
       {

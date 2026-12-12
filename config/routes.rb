@@ -27,6 +27,28 @@ Spree::Core::Engine.add_routes do
     end
   end
 
+  # Saved ABA accounts and cards (PayWay Credentials on File): the card form and ABA's callback.
+  resource :vpago_payment_sources, only: [] do
+    collection do
+      get :link_card
+      get :link_card_done
+      post :callback
+    end
+  end
+
+  namespace :api, defaults: { format: 'json' } do
+    namespace :v2 do
+      namespace :storefront do
+        namespace :account do
+          resources :payment_sources, only: %i[index create update destroy] do
+            post :renew, on: :member
+            post :confirm, on: :collection
+          end
+        end
+      end
+    end
+  end
+
   resource :vpago_orders do
     collection do
       get :processing

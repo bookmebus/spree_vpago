@@ -190,5 +190,60 @@ RSpec.describe Vpago::Payments::FindOrCreate do
         expect(order.payments[0].source.class).to eq method.payment_source_class
       end
     end
+
+    context 'with a saved ABA account (PayWay Credentials on File)' do
+      let(:user) { create(:user) }
+      let(:order) { create(:order, user: user) }
+      let(:method) { create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'account') }
+      let!(:saved) { create(:payway_v2_saved_payment_source, user: user, payment_method: method) }
+      let(:params) { { payment_method_id: method.id, saved_payment_source_id: saved.id } }
+
+      before { allow(order).to receive(:available_payment_methods).and_return([method]) }
+
+      it 'attaches the saved item to the payment source' do
+        result = described_class.call(order: order, params: params)
+
+        expect(result).to be_success
+        expect(order.payments.last.source.saved_payment_source).to eq saved
+      end
+
+      it 'reads the item from source_attributes, as the app sends it' do
+        result = described_class.call(order: order, params: { payment_method_id: method.id, source_attributes: { saved_payment_source_id: saved.id.to_s } })
+
+        expect(result).to be_success
+        expect(order.payments.last.source.saved_payment_source).to eq saved
+      end
+
+      it "refuses someone else's item" do
+        other = create(:payway_v2_saved_payment_source, payment_method: method)
+
+        result = described_class.call(order: order, params: params.merge(saved_payment_source_id: other.id))
+
+        expect(result.error.value).to eq :saved_payment_source_not_found
+        expect(order.payments).to be_empty
+      end
+
+      it 'refuses an expired item' do
+        saved.update!(expires_at: 1.day.ago)
+
+        expect(described_class.call(order: order, params: params).error.value).to eq :saved_payment_source_not_found
+      end
+
+      it 'makes a new payment when switching to another item instead of reusing the previous choice' do
+        described_class.call(order: order, params: params)
+        card = create(:payway_v2_saved_payment_source, :card, user: user, payment_method: method)
+
+        described_class.call(order: order, params: params.merge(saved_payment_source_id: card.id))
+
+        checkout_payment = order.payments.reload.checkout.last
+        expect(checkout_payment.source.saved_payment_source).to eq card
+      end
+
+      it 'reuses the checkout payment for the same item' do
+        described_class.call(order: order, params: params)
+
+        expect { described_class.call(order: order, params: params) }.not_to(change { order.payments.reload.count })
+      end
+    end
   end
 end

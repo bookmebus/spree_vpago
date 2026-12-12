@@ -1,0 +1,111 @@
+require 'spec_helper'
+
+RSpec.describe Spree::PaymentSources::PaywayV2 do
+  let(:user) { create(:user) }
+
+  describe 'validations' do
+    it 'requires a known kind and state' do
+      source = build(:payway_v2_saved_payment_source, kind: 'wallet', state: 'pending')
+
+      expect(source).not_to be_valid
+      expect(source.errors.attribute_names).to include(:kind, :state)
+    end
+
+    it 'requires the PayWay token' do
+      source = build(:payway_v2_saved_payment_source, gateway_payment_profile_id: nil)
+
+      expect(source).not_to be_valid
+    end
+  end
+
+  describe 'token readers' do
+    subject(:source) { build(:payway_v2_saved_payment_source, gateway_payment_profile_id: 'PWT123') }
+
+    it 'reads the token, customer and display data' do
+      expect(source.pwt).to eq 'PWT123'
+      expect(source.ctid).to eq 'BMPctid0001'
+      expect(source.token_flag).to eq 'CITI_FLEX'
+      expect(source.masked_number).to eq '*****1481'
+      expect(source.currency).to eq 'USD'
+    end
+  end
+
+  describe '#expired? and #usable?' do
+    it 'is usable while active and not past expires_at' do
+      source = build(:payway_v2_saved_payment_source, expires_at: 1.day.from_now)
+
+      expect(source.expired?).to be false
+      expect(source.usable?).to be true
+    end
+
+    it 'expires once expires_at passes' do
+      source = build(:payway_v2_saved_payment_source, expires_at: 1.minute.ago)
+
+      expect(source.expired?).to be true
+      expect(source.usable?).to be false
+    end
+
+    it 'never expires a card without expires_at' do
+      source = build(:payway_v2_saved_payment_source, :card)
+
+      expect(source.expired?).to be false
+      expect(source.renewable?).to be false
+    end
+
+    it 'is not usable once removed' do
+      source = build(:payway_v2_saved_payment_source, state: 'removed')
+
+      expect(source.usable?).to be false
+      expect(source.renewable?).to be false
+    end
+  end
+
+  describe '.usable' do
+    it 'keeps active, unexpired items only' do
+      usable = create(:payway_v2_saved_payment_source, user: user)
+      card = create(:payway_v2_saved_payment_source, :card, user: user)
+      create(:payway_v2_saved_payment_source, user: user, expires_at: 1.day.ago)
+      create(:payway_v2_saved_payment_source, user: user, state: 'removed')
+
+      expect(described_class.usable).to contain_exactly(usable, card)
+    end
+  end
+
+  describe 'default' do
+    it 'keeps a single default per user' do
+      first = create(:payway_v2_saved_payment_source, user: user, default: true)
+      second = create(:payway_v2_saved_payment_source, :card, user: user, default: true)
+      other_user_default = create(:payway_v2_saved_payment_source, default: true)
+
+      expect(first.reload.default).to be false
+      expect(second.reload.default).to be true
+      expect(other_user_default.reload.default).to be true
+    end
+  end
+
+  describe '#extend_expiry_after_payment!' do
+    it 'never shortens an expiry a renewal pushed further out' do
+      source = create(:payway_v2_saved_payment_source, user: user, expires_at: 120.days.from_now)
+
+      expect { source.extend_expiry_after_payment! }.not_to(change { source.reload.expires_at })
+    end
+
+    it 'leaves a card without expiry alone' do
+      source = create(:payway_v2_saved_payment_source, :card, user: user)
+
+      source.extend_expiry_after_payment!
+
+      expect(source.reload.expires_at).to be_nil
+    end
+  end
+
+  describe '#mark_removed!' do
+    it 'removes the item and drops its default flag' do
+      source = create(:payway_v2_saved_payment_source, user: user, default: true)
+
+      source.mark_removed!
+
+      expect(source.reload).to have_attributes(state: 'removed', default: false)
+    end
+  end
+end
