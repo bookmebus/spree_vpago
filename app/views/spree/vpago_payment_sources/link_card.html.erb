@@ -1,0 +1,10 @@
+<%# PayWay's link-card endpoint expects multipart/form-data. %>
+<form method="POST" action="<%= @link_card.action_url %>" enctype="multipart/form-data" id="aba_link_card_request">
+  <% @link_card.form_params.each do |key, value| %>
+    <input type="hidden" name="<%= key %>" value="<%= value %>">
+  <% end %>
+</form>
+
+<%= javascript_tag nonce: true do %>
+  document.getElementById('aba_link_card_request').submit();
+<% end %>
