@@ -8,8 +8,6 @@ module Vpago
           tran_id: transaction_id,
           amount: amount,
           type: type,
-          firstname: first_name,
-          lastname: last_name,
           payment_option: payment_option,
           return_url: return_url,
           continue_success_url: continue_success_url,
@@ -18,6 +16,8 @@ module Vpago
           hash: hash_hmac
         }
 
+        result[:firstname] = first_name unless first_name.nil?
+        result[:lastname] = last_name unless last_name.nil?
         result[:email] = email unless email.nil?
         result[:phone] = phone unless phone.nil?
         result[:return_deeplink] = return_deeplink unless return_deeplink.nil?
