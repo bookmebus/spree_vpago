@@ -14,12 +14,12 @@ RSpec.describe Spree::Gateway::PaywayV2, type: :model do
       expect(described_class.new.support_payment_sources?).to be true
     end
 
-    it 'runs its own services for linking, activating and renewing' do
+    it 'runs its own services for linking, activating, renewing and removing' do
       user = create(:user)
       source = create(:payway_v2_saved_payment_source, user: user, payment_method: payment_method)
       attempt = { user_id: user.id, request_id: 'R1' }
 
-      services = [Vpago::PaymentSources::PaywayV2::StartLink, Vpago::PaymentSources::PaywayV2::Activate, Vpago::PaymentSources::PaywayV2::StartRenew].to_h do |klass|
+      services = [Vpago::PaymentSources::PaywayV2::StartLink, Vpago::PaymentSources::PaywayV2::Activate, Vpago::PaymentSources::PaywayV2::StartRenew, Vpago::PaymentSources::PaywayV2::Remove].to_h do |klass|
         service = instance_double(klass)
         allow(klass).to receive(:new).and_return(service)
         [klass, service]
@@ -28,10 +28,12 @@ RSpec.describe Spree::Gateway::PaywayV2, type: :model do
       expect(services[Vpago::PaymentSources::PaywayV2::StartLink]).to receive(:call).with(payment_method: payment_method, user: user, platform: 'web')
       expect(services[Vpago::PaymentSources::PaywayV2::Activate]).to receive(:call).with(payment_method: payment_method, attempt: attempt)
       expect(services[Vpago::PaymentSources::PaywayV2::StartRenew]).to receive(:call).with(payment_source: source)
+      expect(services[Vpago::PaymentSources::PaywayV2::Remove]).to receive(:call).with(payment_source: source)
 
       payment_method.start_payment_source_link(user: user, platform: 'web')
       payment_method.activate_payment_source(attempt)
       payment_method.renew_payment_source(source)
+      payment_method.remove_payment_source(source)
     end
 
     it 'is not offered by gateways without saved items' do
