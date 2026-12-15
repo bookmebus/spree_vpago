@@ -1,0 +1,39 @@
+module Spree
+  module PaymentSources
+    # An ABA account or card the user linked through PayWay Credentials on File.
+    # `gateway_payment_profile_id` holds the PayWay token (pwt); the core uniqueness
+    # validation on it is why a row only exists once ABA has issued a token: link
+    # attempts are tracked by a signed link token instead (see Vpago::PaymentSources::LinkToken).
+    # State, expiry and default rules shared with other gateways: Vpago::PaymentSourceDecorator.
+    class PaywayV2 < Spree::PaymentSource
+      KINDS = %w[account card].freeze
+
+      validates :user, :payment_method, :gateway_payment_profile_id, presence: true
+      validates :kind, inclusion: { in: KINDS }
+
+      def pwt = gateway_payment_profile_id
+      def ctid = private_metadata['ctid']
+      def token_flag = private_metadata['token_flag']
+
+      def account? = kind == 'account'
+      def card? = kind == 'card'
+
+      # override: ABA only offers renewal for account tokens; card tokens don't expire this way.
+      def renewable? = account? && active?
+
+      # ABA's current view of the token, read through Get token details. frozen: the customer froze
+      # it in ABA Mobile; it stays in their list but can't pay until ABA reports it active again.
+      def apply_token_details!(details)
+        if details.token_removed?
+          mark_removed!
+        elsif details.token_frozen?
+          deactivate!('frozen')
+        else
+          update!({ state: 'active', expires_at: details.expires_at }.compact)
+        end
+      end
+
+      def mark_removed! = deactivate!('removed')
+    end
+  end
+end
