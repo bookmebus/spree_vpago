@@ -119,8 +119,7 @@ module Spree
       _, payment_number = gateway_options[:order_id].split('-')
       payment = Spree::Payment.find_by(number: payment_number)
 
-      checker = check_transaction(payment)
-      payment.update(transaction_response: checker.json_response)
+      checker = settle_transaction(payment)
 
       params = { check: { response: checker.json_response } }
 
@@ -137,8 +136,7 @@ module Spree
       _, payment_number = gateway_options[:order_id].split('-')
       payment = Spree::Payment.find_by(number: payment_number)
 
-      checker = check_transaction(payment)
-      payment.update(transaction_response: checker.json_response)
+      checker = settle_transaction(payment)
 
       success = checker.success?
       params = {}
@@ -228,7 +226,23 @@ module Spree
       checker
     end
 
+    # override: the user's saved ABA accounts or cards this method can charge for the order.
+    def reusable_sources(order)
+      # Only in the currency items were linked in, the only one they can pay.
+      return [] if order.user.blank? || !credentials_on_file? || credentials_currency != order.currency
+
+      Spree::PaymentSources::PaywayV2.usable.where(user_id: order.user_id, payment_method_id: id).to_a
+    end
+
     private
+
+    # A saved ABA account or card is charged by us; a checkout-form payment was already paid on
+    # ABA's page, so it is only checked.
+    def settle_transaction(payment)
+      return Vpago::PaymentSources::PaywayV2::Charge.call(payment: payment).value[:checker] if payment.source.try(:saved_payment_source)
+
+      check_transaction(payment).tap { |checker| payment.update(transaction_response: checker.json_response) }
+    end
 
     def cancel_pre_auth(payment)
       canceler = Vpago::PaywayV2::PreAuthCanceler.new(payment)
