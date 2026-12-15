@@ -190,5 +190,70 @@ RSpec.describe Vpago::Payments::FindOrCreate do
         expect(order.payments[0].source.class).to eq method.payment_source_class
       end
     end
+
+    context 'with a saved ABA account (PayWay Credentials on File)' do
+      let(:user) { create(:user) }
+      let(:order) { create(:order, user: user) }
+      let(:method) { create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'account') }
+      let!(:saved) { create(:payway_v2_saved_payment_source, user: user, payment_method: method) }
+      let(:params) { saved_item_params(saved) }
+
+      def saved_item_params(item)
+        { payment_method_id: method.id, source_attributes: { saved_payment_source_id: item.id.to_s } }
+      end
+
+      before { allow(order).to receive(:available_payment_methods).and_return([method]) }
+
+      it 'attaches the saved item to the payment source' do
+        result = described_class.call(order: order, params: params)
+
+        expect(result).to be_success
+        expect(order.payments.last.source.saved_payment_source).to eq saved
+      end
+
+      it "refuses someone else's item" do
+        other = create(:payway_v2_saved_payment_source, payment_method: method)
+
+        result = described_class.call(order: order, params: saved_item_params(other))
+
+        expect(result.error.value).to eq :saved_payment_source_not_found
+        expect(order.payments).to be_empty
+      end
+
+      it 'refuses an expired item' do
+        saved.update!(expires_at: 1.day.ago)
+
+        expect(described_class.call(order: order, params: params).error.value).to eq :saved_payment_source_not_found
+      end
+
+      it 'makes a new payment when switching to another item instead of reusing the previous choice' do
+        described_class.call(order: order, params: params)
+        card = create(:payway_v2_saved_payment_source, :card, user: user, payment_method: method)
+
+        described_class.call(order: order, params: saved_item_params(card))
+
+        checkout_payment = order.payments.reload.checkout.last
+        expect(checkout_payment.source.saved_payment_source).to eq card
+      end
+
+      it 'makes a new payment without the item when switching to the checkout form' do
+        described_class.call(order: order, params: params)
+
+        described_class.call(order: order, params: { payment_method_id: method.id, source_attributes: { payment_option: 'abapay_khqr' } })
+
+        expect(order.payments.reload.checkout.map { |payment| payment.source.saved_payment_source }).to eq [nil]
+      end
+
+      # spree_cm_commissioner's FindOrCreateDecorator overrides it with exactly these, to apply the payment fee.
+      it 'keeps the three keywords of find_or_create_payment, so an override never misses one' do
+        expect(described_class.instance_method(:find_or_create_payment).parameters).to eq [%i[keyreq order], %i[keyreq params], %i[keyreq payment_method]]
+      end
+
+      it 'reuses the checkout payment for the same item' do
+        described_class.call(order: order, params: params)
+
+        expect { described_class.call(order: order, params: params) }.not_to(change { order.payments.reload.count })
+      end
+    end
   end
 end

@@ -72,6 +72,19 @@ RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, ty
 
       expect(JSON.parse(response.body)['data'].pluck('id')).to include(frozen.id.to_s)
     end
+
+    it "lists only the items the order's payment methods can charge, without link options" do
+      order = create(:order, user: user, store: store, currency: 'USD')
+      account.update!(expires_at: 1.day.ago)
+      create(:payway_gateway, stores: [store])
+
+      get base_path, params: { order_token: order.token }
+
+      json = JSON.parse(response.body)
+      expect(json['data'].pluck('id')).to eq [card.id.to_s]
+      expect(json['included'].pluck('id')).to eq [payment_method.id.to_s]
+      expect(json['meta']).to be_blank
+    end
   end
 
   describe 'POST #create' do
