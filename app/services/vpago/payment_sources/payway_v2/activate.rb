@@ -10,6 +10,26 @@ module Vpago
       class Activate
         prepend Spree::ServiceModule::Base
 
+        # Whether ABA's answer finishes the attempt; CheckLink asks the same without saving.
+        def self.approved?(details, attempt)
+          removed_item?(details, attempt) || (details.token_issued? && renewal_approved?(details, attempt))
+        end
+
+        # ABA may leave out the pwt and ctid of a token the customer removed in ABA Mobile. An existing
+        # item's attempt already names it, so ABA's answer for our request_id is enough to remove it.
+        def self.removed_item?(details, attempt)
+          attempt[:payment_source_id].present? && details.success? && details.token_removed?
+        end
+
+        # ABA can report the current token, with its old expiry, before the customer approves a
+        # renewal. Comparing with the expiry the renewal started from (not the item's, which ABA's
+        # pushback may already have moved) tells the two apart. Pushbacks carry no such expiry.
+        def self.renewal_approved?(details, attempt)
+          return true if attempt[:previous_expires_at].blank?
+
+          details.expires_at.present? && details.expires_at.to_i > attempt[:previous_expires_at].to_i
+        end
+
         def call(payment_method:, attempt:)
           attempt = attempt.to_h.symbolize_keys
           user = Spree.user_class.find_by(id: attempt[:user_id])
@@ -18,7 +38,7 @@ module Vpago
           details = Vpago::PaywayV2::Credentials::TokenDetails.new(payment_method, request_id: attempt[:request_id]).call
 
           # No token until the customer approves in ABA Mobile or submits the card form.
-          return failure(nil, TOKEN_NOT_ISSUED) unless details.token_issued? || removed_item?(details, attempt)
+          return failure(nil, TOKEN_NOT_ISSUED) unless details.token_issued? || self.class.removed_item?(details, attempt)
 
           result = if attempt[:payment_source_id].present?
                      sync(user, details, attempt)
@@ -70,7 +90,7 @@ module Vpago
           source = Spree::PaymentSources::PaywayV2.linked.find_by(id: attempt[:payment_source_id], user_id: user.id)
           return failure(nil, :payment_source_not_found) if source.nil?
 
-          # Only a removed token gets here without a pwt (see #removed_item?).
+          # Only a removed token gets here without a pwt (see .removed_item?).
           if details.pwt.nil?
             source.mark_removed!
             return success(payment_source: source, created: false)
@@ -78,25 +98,10 @@ module Vpago
 
           return failure(nil, :ctid_mismatch) unless source.ctid == details.ctid
           return failure(nil, :pwt_mismatch) unless source.pwt == details.pwt
-          return failure(nil, TOKEN_NOT_ISSUED) unless renewal_approved?(details, attempt)
+          return failure(nil, TOKEN_NOT_ISSUED) unless self.class.renewal_approved?(details, attempt)
 
           source.apply_token_details!(details)
           success(payment_source: source, created: false)
-        end
-
-        # ABA may leave out the pwt and ctid of a token the customer removed in ABA Mobile. An existing
-        # item's attempt already names it, so ABA's answer for our request_id is enough to remove it.
-        def removed_item?(details, attempt)
-          attempt[:payment_source_id].present? && details.success? && details.token_removed?
-        end
-
-        # ABA can report the current token, with its old expiry, before the customer approves a
-        # renewal. Comparing with the expiry the renewal started from (not the item's, which ABA's
-        # pushback may already have moved) tells the two apart. Pushbacks carry no such expiry.
-        def renewal_approved?(details, attempt)
-          return true if attempt[:previous_expires_at].blank?
-
-          details.expires_at.present? && details.expires_at.to_i > attempt[:previous_expires_at].to_i
         end
 
         def log(attempt, result, details)

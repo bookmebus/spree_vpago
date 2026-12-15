@@ -72,11 +72,24 @@ RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, ty
 
       expect(JSON.parse(response.body)['data'].pluck('id')).to include(frozen.id.to_s)
     end
+
+    it "lists only the items the order's payment methods can charge, without link options" do
+      order = create(:order, user: user, store: store, currency: 'USD')
+      account.update!(expires_at: 1.day.ago)
+      create(:payway_gateway, stores: [store])
+
+      get base_path, params: { order_token: order.token }
+
+      json = JSON.parse(response.body)
+      expect(json['data'].pluck('id')).to eq [card.id.to_s]
+      expect(json['included'].pluck('id')).to eq [payment_method.id.to_s]
+      expect(json['meta']).to be_blank
+    end
   end
 
   describe 'POST #create' do
-    it "starts linking through the store's method for that kind and returns the link token" do
-      start = Spree::ServiceModule::Result.new(true, { kind: 'account', link_token: 'LT', deeplink: 'abamobilebank://link' }, nil)
+    it "starts linking through the store's method for that kind and returns its link page" do
+      start = Spree::ServiceModule::Result.new(true, { kind: 'account', link_token: 'LT', link_url: 'https://pay.example/vpago_payment_sources/link?token=LT' }, nil)
       service = instance_double(Vpago::PaymentSources::PaywayV2::StartLink)
       allow(Vpago::PaymentSources::PaywayV2::StartLink).to receive(:new).and_return(service)
       expect(service).to receive(:call).with(payment_method: payment_method, user: user, platform: 'web').and_return(start)
@@ -84,7 +97,7 @@ RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, ty
       post base_path, params: { kind: 'account', platform: 'web' }
 
       expect(response).to have_http_status(:created)
-      expect(JSON.parse(response.body)).to include('link_token' => 'LT', 'deeplink' => 'abamobilebank://link')
+      expect(JSON.parse(response.body)).to include('link_token' => 'LT', 'link_url' => 'https://pay.example/vpago_payment_sources/link?token=LT')
     end
 
     it "refuses a kind the store's active methods don't offer" do
@@ -169,14 +182,15 @@ RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, ty
   end
 
   describe 'POST #renew' do
-    it 'starts renewing the account' do
+    it 'starts renewing the account from the platform the app runs on' do
       source = create(:payway_v2_saved_payment_source, user: user)
-      stub_credentials_client(Vpago::PaywayV2::Credentials::Renew)
 
-      post "#{base_path}/#{source.id}/renew"
+      post "#{base_path}/#{source.id}/renew", params: { platform: 'ios' }
 
       expect(response).to have_http_status(:ok)
-      expect(JSON.parse(response.body)['link_token']).to be_present
+      body = JSON.parse(response.body)
+      expect(body['link_url']).to include('/vpago_payment_sources/link?')
+      expect(Vpago::PaymentSources::LinkToken.decode(body['link_token'])).to include(payment_source_id: source.id, platform: 'ios')
     end
 
     it "answers 422, not 500, for an item its gateway can't renew" do

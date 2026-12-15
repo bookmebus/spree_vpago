@@ -30,6 +30,23 @@ RSpec.describe Spree::PaymentSources::PaywayV2 do
     end
   end
 
+  describe 'token encryption' do
+    it 'stores the PayWay token encrypted, and still finds and reads it as plain text' do
+      source = create(:payway_v2_saved_payment_source, gateway_payment_profile_id: 'PWT123')
+
+      stored = described_class.connection.select_value("SELECT gateway_payment_profile_id FROM spree_payment_sources WHERE id = #{source.id}")
+      expect(stored).not_to include('PWT123')
+      expect(described_class.find_by(gateway_payment_profile_id: 'PWT123')).to eq source
+      expect(source.reload.pwt).to eq 'PWT123'
+    end
+
+    it 'still refuses the same token twice' do
+      create(:payway_v2_saved_payment_source, gateway_payment_profile_id: 'PWT123')
+
+      expect(build(:payway_v2_saved_payment_source, gateway_payment_profile_id: 'PWT123')).not_to be_valid
+    end
+  end
+
   describe '#expired? and #usable?' do
     it 'is usable while active and not past expires_at' do
       source = build(:payway_v2_saved_payment_source, expires_at: 1.day.from_now)
@@ -68,6 +85,22 @@ RSpec.describe Spree::PaymentSources::PaywayV2 do
       create(:payway_v2_saved_payment_source, user: user, state: 'removed')
 
       expect(described_class.usable).to contain_exactly(usable, card)
+    end
+  end
+
+  describe '#extend_expiry_after_payment!' do
+    it 'never shortens an expiry a renewal pushed further out' do
+      source = create(:payway_v2_saved_payment_source, user: user, expires_at: 120.days.from_now)
+
+      expect { source.extend_expiry_after_payment! }.not_to(change { source.reload.expires_at })
+    end
+
+    it 'leaves a card without expiry alone' do
+      source = create(:payway_v2_saved_payment_source, :card, user: user)
+
+      source.extend_expiry_after_payment!
+
+      expect(source.reload.expires_at).to be_nil
     end
   end
 

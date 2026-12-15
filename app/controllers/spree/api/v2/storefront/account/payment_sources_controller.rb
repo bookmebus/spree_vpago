@@ -6,20 +6,27 @@ module Spree
           # The signed-in user's saved accounts and cards, of every gateway that offers them. Each
           # action dispatches through the item's (or the link choice's) payment method, which runs
           # its gateway's services (see Spree::PaymentMethod#support_payment_sources?).
-          # Linking and renewing are two steps: `create`/`renew` start it at the gateway and return
-          # a link_token, then `confirm` with that token finishes it once the customer approved.
+          # Linking and renewing are two steps: `create`/`renew` return { kind, link_token, link_url }
+          # and the app opens link_url, the gateway's own page; `confirm` with the link_token then
+          # finishes it once the customer approved.
           class PaymentSourcesController < ::Spree::Api::V2::ResourceController
             before_action :require_spree_current_user
             before_action :load_payment_source, only: %i[update destroy renew]
 
             # override
             # GET: the user's items, default first, with `meta.link_options` for the "Link" choices.
+            # GET ?order_token=: only the items usable to pay that order.
             def index
-              sources = collection.includes(:payment_method).order(is_default: :desc, created_at: :desc)
-              meta = { link_options: link_options }
+              if params[:order_token].present?
+                sources = sources_for_order
+                meta = {}
+              else
+                sources = collection.includes(:payment_method).order(is_default: :desc, created_at: :desc).to_a
+                meta = { link_options: link_options }
+              end
 
               # A user has a handful of items, so unpaginated (Spree's serialize_collection expects pages).
-              render_serialized_payload { resource_serializer.new(sources.to_a, params: serializer_params, include: resource_includes, fields: sparse_fields, meta: meta).serializable_hash }
+              render_serialized_payload { resource_serializer.new(sources, params: serializer_params, include: resource_includes, fields: sparse_fields, meta: meta).serializable_hash }
             end
 
             # POST { kind: a link option's kind, platform: web|android|ios }
@@ -70,10 +77,11 @@ module Spree
               head :no_content
             end
 
+            # POST { platform: web|android|ios }
             def renew
               return render_error_payload('not_renewable', 422) unless @payment_source.renewable?
 
-              result = @payment_source.payment_method.renew_payment_source(@payment_source)
+              result = @payment_source.payment_method.renew_payment_source(@payment_source, platform: params[:platform])
               return render_error_payload(result.error.to_s, 422) unless result.success?
 
               render json: result.value, status: :ok
@@ -84,6 +92,15 @@ module Spree
             # override
             def collection
               Spree::PaymentSource.linked.where(user: spree_current_user)
+            end
+
+            # The same rule FindOrCreate charges with (Spree's reusable_sources), from each of the
+            # order's payment methods, default first.
+            def sources_for_order
+              order = spree_current_user.orders.find_by!(token: params[:order_token])
+              sources = order.available_payment_methods.select(&:support_payment_sources?).flat_map { |method| method.reusable_sources(order) }
+              ActiveRecord::Associations::Preloader.new(records: sources, associations: :payment_method).call
+              sources.sort_by { |source| [source.is_default ? 0 : 1, -source.created_at.to_f] }
             end
 
             # The store's active methods that offer a "Link" choice, one per kind (the first wins).
