@@ -2,50 +2,25 @@ require 'spec_helper'
 
 RSpec.describe Vpago::PaymentSources::PaywayV2::StartLink do
   let(:user) { create(:user) }
-  let(:store) { Spree::Store.default.persisted? ? Spree::Store.default : create(:store) }
-  let!(:account_method) { create(:payway_v2_gateway, stores: [store], preferred_credentials_on_file_kind: 'account', preferred_app_scheme: 'bookmeplus') }
-  let!(:card_method) { create(:payway_v2_gateway, stores: [store], preferred_credentials_on_file_kind: 'card') }
+  let(:account_method) { create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'account') }
+  let(:card_method) { create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'card') }
 
-  context 'with an account' do
-    let(:link_response) { { status: { code: '00' }, deeplink: 'abamobilebank://link', qr_string: 'QR' } }
+  it 'returns the link page and a link token for this attempt, without calling PayWay yet' do
+    expect(Vpago::PaywayV2::Credentials::LinkAccount).not_to receive(:new)
 
-    it 'returns the ABA Mobile deeplink, the QR and a link token for this attempt' do
-      posts = stub_credentials_client(Vpago::PaywayV2::Credentials::LinkAccount, response_body: link_response)
+    result = described_class.call(payment_method: account_method, user: user, platform: 'android')
 
-      result = described_class.call(payment_method: account_method, user: user, platform: 'android')
-
-      expect(result).to be_success
-      expect(result.value).to include(kind: 'account', deeplink: 'abamobilebank://link', qr_string: 'QR')
-      attempt = Vpago::PaymentSources::LinkToken.decode(result.value[:link_token])
-      expect(attempt).to include(user_id: user.id, payment_method_id: account_method.id, kind: 'account', request_id: posts.first[:body]['request_id'])
-      expect(posts.first[:body]['return_deeplink']).to be_present
-      expect(Base64.decode64(posts.first[:body]['callback_url'])).to include('/vpago_payment_sources/callback?token=')
-    end
-
-    it 'sends no return deeplink from the web build' do
-      posts = stub_credentials_client(Vpago::PaywayV2::Credentials::LinkAccount, response_body: link_response)
-
-      described_class.call(payment_method: account_method, user: user, platform: 'web')
-
-      expect(posts.first[:body]['return_deeplink']).to be_blank
-    end
-
-    it 'fails with the PayWay message' do
-      stub_credentials_client(Vpago::PaywayV2::Credentials::LinkAccount, response_body: { status: { code: '5', message: 'Invalid hash' } })
-
-      result = described_class.call(payment_method: account_method, user: user)
-
-      expect(result).to be_failure
-      expect(result.error.to_s).to eq 'Invalid hash'
-    end
+    expect(result).to be_success
+    expect(result.value).to include(kind: 'account', link_url: start_with('http://localhost:4000/vpago_payment_sources/link?'))
+    expect(Vpago::PaymentSources::LinkToken.decode(result.value[:link_token])).to include(
+      user_id: user.id, payment_method_id: account_method.id, kind: 'account', request_id: be_present, platform: 'android'
+    )
   end
 
-  it 'returns the link-card page for a card, without calling PayWay' do
-    expect(Vpago::PaywayV2::Credentials::LinkCard).not_to receive(:new)
+  it 'links a card through the same page' do
+    result = described_class.call(payment_method: card_method, user: user, platform: 'web')
 
-    result = described_class.call(payment_method: card_method, user: user)
-
-    expect(result.value[:link_card_url]).to start_with('http://localhost:4000/vpago_payment_sources/link_card?token=')
-    expect(Vpago::PaymentSources::LinkToken.decode(result.value[:link_token])).to include(kind: 'card', payment_method_id: card_method.id)
+    expect(result.value[:link_url]).to include('/vpago_payment_sources/link?')
+    expect(Vpago::PaymentSources::LinkToken.decode(result.value[:link_token])).to include(kind: 'card', platform: 'web')
   end
 end

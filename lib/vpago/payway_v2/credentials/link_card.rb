@@ -2,7 +2,7 @@ module Vpago
   module PaywayV2
     module Credentials
       # Link card answers with an HTML card form, so the customer's browser posts these params
-      # (see vpago_payment_sources#link_card) instead of our server calling it; the token arrives
+      # (the link page's link_card template) instead of our server calling it; the token arrives
       # later through the callback / token details.
       class LinkCard < Base
         def initialize(payment_method, ctid:, request_id:, callback_url:, continue_success_url:)

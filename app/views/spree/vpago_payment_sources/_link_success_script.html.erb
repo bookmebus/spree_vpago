@@ -1,0 +1,6 @@
+<%# The web app's iframe can't see where the frame navigated (it's cross-origin), so tell it. %>
+<%= javascript_tag nonce: true do %>
+  if (window.parent !== window) {
+    window.parent.postMessage('payment_source_linked', '*');
+  }
+<% end %>

@@ -8,9 +8,9 @@ RSpec.describe Spree::VpagoPaymentSourcesController, type: :request do
   let(:attempt) { { user_id: user.id, payment_method_id: payment_method.id, kind: 'card', request_id: 'R123456789' } }
   let(:token) { Vpago::PaymentSources::LinkToken.generate(**attempt) }
 
-  describe 'GET #link_card' do
-    it 'renders the PayWay card form, posted as multipart from the browser' do
-      get '/vpago_payment_sources/link_card', params: { token: token }
+  describe 'GET #link' do
+    it "renders ABA's card form, posted as multipart from the browser" do
+      get '/vpago_payment_sources/link', params: { token: token }
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('enctype="multipart/form-data"')
@@ -18,41 +18,109 @@ RSpec.describe Spree::VpagoPaymentSourcesController, type: :request do
       expect(response.body).to include('value="R123456789"')
     end
 
-    it 'refuses an expired or tampered link' do
-      get '/vpago_payment_sources/link_card', params: { token: "#{token}x" }
+    context 'with an account' do
+      let(:attempt) { { user_id: user.id, payment_method_id: payment_method.id, kind: 'account', request_id: 'R123456789', platform: 'web' } }
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      before { stub_credentials_client(Vpago::PaywayV2::Credentials::LinkAccount, response_body: { status: { code: '00' }, deeplink: 'abamobilebank://link', qr_string: 'QR' }) }
+
+      it 'shows the QR to scan with ABA Mobile, and waits on link_status' do
+        get '/vpago_payment_sources/link', params: { token: token }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('<svg', '<strong>ABA Mobile</strong>', '/vpago_payment_sources/link_status?token=')
+        expect(response.body).to include('data-link-state="checking"', 'Confirming your approval', 'data-link-state="approved"')
+        expect(response.body).not_to include('abamobilebank://link')
+      end
+
+      it 'opens ABA Mobile on a phone, with the QR under it for ABA Mobile on any phone' do
+        get '/vpago_payment_sources/link', params: { token: Vpago::PaymentSources::LinkToken.generate(**attempt, platform: 'ios') }
+
+        expect(response.body).to include('abamobilebank://link', '<svg', 'on any phone and scan this code')
+      end
+
+      it 'speaks the locale the link was started in' do
+        get '/vpago_payment_sources/link', params: { token: token, locale: 'km' }
+
+        expect(response.body).to include('ភ្ជាប់គណនីរបស់អ្នក')
+      end
     end
 
-    it 'can be framed by the web app, even when the link expired' do
-      get '/vpago_payment_sources/link_card', params: { token: token }
-      expect(response.headers['X-Frame-Options']).to be_nil
+    it "shows PayWay's refusal" do
+      account_token = Vpago::PaymentSources::LinkToken.generate(**attempt, kind: 'account')
+      stub_credentials_client(Vpago::PaywayV2::Credentials::LinkAccount, response_body: { status: { code: '5', message: 'Invalid hash' } })
 
-      get '/vpago_payment_sources/link_card', params: { token: "#{token}x" }
-      expect(response.headers['X-Frame-Options']).to be_nil
+      get '/vpago_payment_sources/link', params: { token: account_token }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('Invalid hash')
+    end
+
+    it 'refuses an expired or tampered link' do
+      get '/vpago_payment_sources/link', params: { token: "#{token}x" }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('This link has expired')
     end
 
     it 'refuses a link whose payment method was turned off meanwhile' do
       payment_method.update!(active: false)
 
-      get '/vpago_payment_sources/link_card', params: { token: token }
+      get '/vpago_payment_sources/link', params: { token: token }
 
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
-    it 'refuses an account link token' do
-      get '/vpago_payment_sources/link_card', params: { token: Vpago::PaymentSources::LinkToken.generate(**attempt, kind: 'account') }
+    it 'can be framed by the web app, even when the link expired' do
+      get '/vpago_payment_sources/link', params: { token: token }
+      expect(response.headers['X-Frame-Options']).to be_nil
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      get '/vpago_payment_sources/link', params: { token: "#{token}x" }
+      expect(response.headers['X-Frame-Options']).to be_nil
     end
   end
 
-  describe 'GET #link_card_done' do
-    it 'can be framed by the web app' do
-      get '/vpago_payment_sources/link_card_done'
+  describe 'GET #link_status' do
+    it 'reports linked once the item is activated' do
+      allow_any_instance_of(Spree::Gateway::PaywayV2).to receive(:activate_payment_source).with(attempt).and_return(Spree::ServiceModule::Result.new(true, {}, nil))
+
+      get '/vpago_payment_sources/link_status', params: { token: token }
+
+      expect(response.parsed_body).to eq('status' => 'linked')
+    end
+
+    it 'reports pending while ABA has not issued the token' do
+      pending_result = Spree::ServiceModule::Result.new(false, nil, Spree::ServiceModule::ResultError.new(Vpago::PaymentSources::TOKEN_NOT_ISSUED))
+      allow_any_instance_of(Spree::Gateway::PaywayV2).to receive(:activate_payment_source).and_return(pending_result)
+
+      get '/vpago_payment_sources/link_status', params: { token: token }
+
+      expect(response.parsed_body).to eq('status' => 'pending')
+    end
+
+    it 'reports failed for a refusal' do
+      refused = Spree::ServiceModule::Result.new(false, nil, Spree::ServiceModule::ResultError.new(:ctid_mismatch))
+      allow_any_instance_of(Spree::Gateway::PaywayV2).to receive(:activate_payment_source).and_return(refused)
+
+      get '/vpago_payment_sources/link_status', params: { token: token }
+
+      expect(response.parsed_body).to eq('status' => 'failed')
+    end
+
+    it 'reports expired for an expired link' do
+      get '/vpago_payment_sources/link_status', params: { token: "#{token}x" }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq('status' => 'expired')
+    end
+  end
+
+  describe 'GET #link_success' do
+    it 'tells the web app, which frames it, that the link finished' do
+      get '/vpago_payment_sources/link_success'
 
       expect(response).to have_http_status(:ok)
       expect(response.headers['X-Frame-Options']).to be_nil
+      expect(response.body).to include("postMessage('payment_source_linked'")
     end
   end
 

@@ -65,9 +65,12 @@ module Vpago
     # The "Link" choice this method offers (e.g. 'account', 'card'); nil when it offers none.
     def payment_source_link_kind = nil
 
+    # Starting a link or renewal returns { kind, link_token, link_url }; the app opens link_url,
+    # whose page this method builds (a Vpago::PaymentSources::LinkPage), and confirms with link_token.
     def start_payment_source_link(user:, platform: nil) = raise(::NotImplementedError)
+    def renew_payment_source(payment_source, platform: nil) = raise(::NotImplementedError)
+    def build_payment_source_link_page(attempt:, link_token:) = raise(::NotImplementedError)
     def activate_payment_source(attempt) = raise(::NotImplementedError)
-    def renew_payment_source(payment_source) = raise(::NotImplementedError)
     def remove_payment_source(payment_source) = raise(::NotImplementedError)
 
     def vpago_payment?
