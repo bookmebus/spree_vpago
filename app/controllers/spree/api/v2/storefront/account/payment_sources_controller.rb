@@ -14,12 +14,18 @@ module Spree
 
             # override
             # GET: the user's items, default first, with `meta.link_options` for the "Link" choices.
+            # GET ?order_token=: only the items usable to pay that order.
             def index
-              sources = collection.includes(:payment_method).order(default: :desc, created_at: :desc)
-              meta = { link_options: link_options }
+              if params[:order_token].present?
+                sources = sources_for_order
+                meta = {}
+              else
+                sources = collection.includes(:payment_method).order(default: :desc, created_at: :desc).to_a
+                meta = { link_options: link_options }
+              end
 
               # A user has a handful of items, so unpaginated (Spree's serialize_collection expects pages).
-              render_serialized_payload { resource_serializer.new(sources.to_a, params: serializer_params, include: resource_includes, fields: sparse_fields, meta: meta).serializable_hash }
+              render_serialized_payload { resource_serializer.new(sources, params: serializer_params, include: resource_includes, fields: sparse_fields, meta: meta).serializable_hash }
             end
 
             # POST { kind: a link option's kind, platform: web|android|ios }
@@ -65,6 +71,15 @@ module Spree
             # override
             def collection
               Spree::PaymentSource.linked.where(user: spree_current_user)
+            end
+
+            # The same rule FindOrCreate charges with (Spree's reusable_sources), from each of the
+            # order's payment methods, default first.
+            def sources_for_order
+              order = spree_current_user.orders.find_by!(token: params[:order_token])
+              sources = order.available_payment_methods.select(&:support_payment_sources?).flat_map { |method| method.reusable_sources(order) }
+              ActiveRecord::Associations::Preloader.new(records: sources, associations: :payment_method).call
+              sources.sort_by { |source| [source.default ? 0 : 1, -source.created_at.to_f] }
             end
 
             # The store's active methods that offer a "Link" choice, one per kind (the first wins).
