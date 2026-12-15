@@ -40,7 +40,7 @@ Spree::Core::Engine.add_routes do
     namespace :v2 do
       namespace :storefront do
         namespace :account do
-          resources :payment_sources, only: %i[index create] do
+          resources :payment_sources, only: %i[index create update destroy] do
             post :renew, on: :member
             post :confirm, on: :collection
           end
