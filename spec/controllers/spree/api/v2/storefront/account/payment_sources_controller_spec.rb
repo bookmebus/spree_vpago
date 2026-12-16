@@ -139,6 +139,40 @@ RSpec.describe Spree::Api::V2::Storefront::Account::PaymentSourcesController, ty
     end
   end
 
+  describe 'PATCH #update' do
+    it 'makes the item the default' do
+      old_default = create(:payway_v2_saved_payment_source, user: user, default: true)
+      source = create(:payway_v2_saved_payment_source, user: user)
+
+      patch "#{base_path}/#{source.id}", params: { default: true }
+
+      expect(response).to have_http_status(:ok)
+      expect(source.reload.default).to be true
+      expect(old_default.reload.default).to be false
+    end
+  end
+
+  describe 'DELETE #destroy' do
+    it 'removes the item' do
+      source = create(:payway_v2_saved_payment_source, user: user)
+      stub_credentials_client(Vpago::PaywayV2::Credentials::Remove)
+
+      delete "#{base_path}/#{source.id}"
+
+      expect(response).to have_http_status(:no_content)
+      expect(source.reload).to be_removed
+    end
+
+    it "can't remove someone else's item" do
+      source = create(:payway_v2_saved_payment_source)
+
+      delete "#{base_path}/#{source.id}"
+
+      expect(response).to have_http_status(:not_found)
+      expect(source.reload).to be_active
+    end
+  end
+
   describe 'POST #renew' do
     it 'starts renewing the account' do
       source = create(:payway_v2_saved_payment_source, user: user)
