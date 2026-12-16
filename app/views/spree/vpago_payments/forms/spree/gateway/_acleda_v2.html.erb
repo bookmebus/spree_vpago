@@ -41,7 +41,16 @@
 
   </script>
 <% else %>
-  <%= render 'spree/checkout/payment/acleda_v2_checkout_form',
-             gateway_params: checkout.gateway_params,
-             action_url: checkout.action_url %>
+  <form method="post" action="<%= checkout.action_url %>" id="acleda_v2_checkout_form" style="display:none;">
+    <% checkout.gateway_params.each do |name, value| %>
+      <input type="hidden" name="<%= name %>" value="<%= value %>">
+    <% end %>
+  </form>
+
+  <script>
+    (function () {
+      var form = document.getElementById("acleda_v2_checkout_form");
+      if (form) form.submit();
+    })();
+  </script>
 <% end %>
