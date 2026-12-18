@@ -10,7 +10,7 @@ module Spree
           # a link_token, then `confirm` with that token finishes it once the customer approved.
           class PaymentSourcesController < ::Spree::Api::V2::ResourceController
             before_action :require_spree_current_user
-            before_action :load_payment_source, only: %i[renew]
+            before_action :load_payment_source, only: %i[update destroy renew]
 
             # override
             # GET: the user's items, default first, with `meta.link_options` for the "Link" choices.
@@ -57,6 +57,23 @@ module Spree
               else
                 render_error_payload(result.error.to_s, 422)
               end
+            end
+
+            # PATCH { default: true }
+            def update
+              return render_error_payload('only_default_can_be_set', 422) unless ActiveModel::Type::Boolean.new.cast(params[:default])
+
+              result = Vpago::PaymentSources::SetDefault.call(payment_source: @payment_source)
+              return render_error_payload(result.error.to_s, 422) unless result.success?
+
+              render_serialized_payload { serialize_resource(@payment_source) }
+            end
+
+            def destroy
+              result = @payment_source.payment_method.remove_payment_source(@payment_source)
+              return render_error_payload(result.error.to_s, 422) unless result.success?
+
+              head :no_content
             end
 
             def renew

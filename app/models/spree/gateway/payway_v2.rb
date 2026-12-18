@@ -54,6 +54,11 @@ module Spree
       Vpago::PaymentSources::PaywayV2::StartRenew.call(payment_source: payment_source)
     end
 
+    # override
+    def remove_payment_source(payment_source)
+      Vpago::PaymentSources::PaywayV2::Remove.call(payment_source: payment_source)
+    end
+
     def credentials_currency
       preferred_credentials_currency.presence || DEFAULT_CREDENTIALS_CURRENCY
     end
