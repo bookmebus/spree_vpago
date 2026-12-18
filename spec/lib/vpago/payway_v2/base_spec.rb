@@ -45,6 +45,28 @@ RSpec.describe Vpago::PaywayV2::Base do
     end
   end
 
+  describe "#sanitize_name" do
+    subject { described_class.new(create(:payway_payment), {}) }
+
+    it 'keeps letters, digits, space, dot, dash and underscore' do
+      expect(subject.sanitize_name('Joe-Ann Jr. 2_B')).to eq 'Joe-Ann Jr. 2_B'
+    end
+
+    it 'removes special and non-English characters and collapses spaces' do
+      expect(subject.sanitize_name("  O'Neil  José (ចន)  ")).to eq 'ONeil Jos'
+    end
+
+    it 'returns nil when nothing is left' do
+      expect(subject.sanitize_name('សុខ ចាន់')).to be_nil
+      expect(subject.sanitize_name('   ')).to be_nil
+      expect(subject.sanitize_name(nil)).to be_nil
+    end
+
+    it 'cuts to 100 characters without a trailing space' do
+      expect(subject.sanitize_name("#{'a' * 99} bc")).to eq 'a' * 99
+    end
+  end
+
   describe "#continue_success_url" do
     it "return payment processing url" do
       payment = create(:payway_payment)
