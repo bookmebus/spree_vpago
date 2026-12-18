@@ -68,6 +68,7 @@ module Vpago
     def start_payment_source_link(user:, platform: nil) = raise(::NotImplementedError)
     def activate_payment_source(attempt) = raise(::NotImplementedError)
     def renew_payment_source(payment_source) = raise(::NotImplementedError)
+    def remove_payment_source(payment_source) = raise(::NotImplementedError)
 
     def vpago_payment?
       self.class.vpago_payments.include?(type)
