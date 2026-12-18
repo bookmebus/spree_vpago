@@ -1,8 +1,77 @@
 require 'spec_helper'
 
-# Which PayWay method links an ABA account or a card, and in which currency.
+# Paying with a saved ABA account or card: #purchase/#authorize charge it, then confirm with
+# check-transaction exactly as for a checkout-form payment.
 RSpec.describe Spree::Gateway::PaywayV2, type: :model do
   let(:payment_method) { create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'account') }
+  let(:user) { create(:user) }
+  let(:order) { create(:order, user: user) }
+  let(:saved) { create(:payway_v2_saved_payment_source, user: user, payment_method: payment_method) }
+  let(:source) { create(:payway_payment_source, payment_option: 'abapay_khqr', saved_payment_source: saved) }
+  let(:payment) { create(:payway_v2_payment, order: order, payment_method: payment_method, source: source) }
+  let(:checker) { instance_double(Vpago::PaywayV2::TransactionStatusV2, call: nil, success?: true, json_response: { 'status' => { 'code' => '00' } }) }
+
+  before { allow(Vpago::PaywayV2::TransactionStatusV2).to receive(:new).and_return(checker) }
+
+  describe '#purchase' do
+    it 'charges the saved item, then succeeds when ABA reports it paid' do
+      posts = stub_credentials_client(Vpago::PaywayV2::Credentials::Purchase)
+
+      expect(payment_method.purchase(nil, nil, payment.gateway_options)).to be_success
+      expect(posts.first[:body]).to include('tran_id' => payment.number, 'purchase_type' => 'purchase')
+    end
+
+    it 'fails when ABA does not report it paid' do
+      allow(checker).to receive_messages(success?: false, pending?: false, status_code: '6')
+      stub_credentials_client(Vpago::PaywayV2::Credentials::Purchase)
+
+      expect(payment_method.purchase(nil, nil, payment.gateway_options)).not_to be_success
+    end
+
+    it 'only checks a checkout-form payment, and keeps the response' do
+      source.update!(saved_payment_source: nil)
+      expect(Vpago::PaywayV2::Credentials::Purchase).not_to receive(:new)
+
+      expect(payment_method.purchase(nil, nil, payment.gateway_options)).to be_success
+      expect(payment.reload.transaction_response).to eq checker.json_response
+    end
+  end
+
+  describe '#authorize' do
+    it 'charges the saved item as a pre-auth' do
+      payment_method.update!(enable_pre_auth: true, preferred_public_key: 'key')
+      posts = stub_credentials_client(Vpago::PaywayV2::Credentials::Purchase)
+
+      expect(payment_method.authorize(nil, nil, payment.gateway_options)).to be_success
+      expect(posts.first[:body]['purchase_type']).to eq 'pre-auth'
+    end
+  end
+
+  describe '#reusable_sources' do
+    it "returns the order user's usable items for this method" do
+      saved
+      allow(order).to receive(:available_payment_methods).and_return([payment_method])
+      other_method = create(:payway_v2_gateway, preferred_credentials_on_file_kind: 'card')
+      create(:payway_v2_saved_payment_source, :card, user: user, payment_method: other_method)
+
+      expect(payment_method.reusable_sources(order)).to contain_exactly(saved)
+    end
+
+    it 'skips removed and expired items, and an order in another currency' do
+      saved
+      create(:payway_v2_saved_payment_source, user: user, payment_method: payment_method, state: 'removed')
+      create(:payway_v2_saved_payment_source, user: user, payment_method: payment_method, expires_at: 1.day.ago)
+
+      expect(payment_method.reusable_sources(order)).to contain_exactly(saved)
+      expect(payment_method.reusable_sources(order.tap { |o| o.currency = 'KHR' })).to eq []
+    end
+
+    it 'returns nothing for a method that saves no items' do
+      payment_method.update!(preferred_credentials_on_file_kind: nil)
+
+      expect(payment_method.reusable_sources(order)).to eq []
+    end
+  end
 
   describe 'saved accounts and cards' do
     it 'offers the link kind set in admin, and none when it is blank' do

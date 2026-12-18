@@ -71,6 +71,22 @@ RSpec.describe Spree::PaymentSources::PaywayV2 do
     end
   end
 
+  describe '#extend_expiry_after_payment!' do
+    it 'never shortens an expiry a renewal pushed further out' do
+      source = create(:payway_v2_saved_payment_source, user: user, expires_at: 120.days.from_now)
+
+      expect { source.extend_expiry_after_payment! }.not_to(change { source.reload.expires_at })
+    end
+
+    it 'leaves a card without expiry alone' do
+      source = create(:payway_v2_saved_payment_source, :card, user: user)
+
+      source.extend_expiry_after_payment!
+
+      expect(source.reload.expires_at).to be_nil
+    end
+  end
+
   describe '#mark_removed!' do
     it 'removes the item and drops its default flag' do
       source = create(:payway_v2_saved_payment_source, user: user, is_default: true)

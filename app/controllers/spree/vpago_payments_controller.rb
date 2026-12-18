@@ -19,6 +19,10 @@ module Spree
     def checkout
       return redirect_to @payment.processing_url, allow_other_host: true unless @payment.checkout?
 
+      # A saved ABA account or card is charged server-side, so there is no form to post: the
+      # processing page requests process_payment and shows progress, as after any checkout.
+      return redirect_to @payment.processing_url, allow_other_host: true if @payment.source.try(:saved_payment_source_id).present?
+
       @order = @payment.order
 
       VpagoLogger.log(label: 'Spree::VpagoPaymentsController#checkout', data: vpago_log_context)
