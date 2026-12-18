@@ -12,12 +12,51 @@ module Spree
     preference :public_key, :text
     preference :abapay_khqr_deeplink_option, :string, default: 'open_both'
 
+    # Credentials on File: the method a customer links (and later pays with) an ABA account
+    # or a card through. Blank means this method takes no part in it.
+    preference :credentials_on_file_kind, :string
+    # Currency items are linked in, and the only one they can pay. Blank means USD, so the admin
+    # form stays empty on methods that link nothing.
+    preference :credentials_currency, :string
+    DEFAULT_CREDENTIALS_CURRENCY = 'USD'.freeze
+
     # For reviewing purpose, not used in actual flow
     preference :reviewing_mode, :boolean, default: false
 
     validates :preferred_public_key, presence: true, if: :enable_pre_auth?
     validates :preferred_abapay_khqr_deeplink_option, inclusion: { in: ABAPAY_KHQR_DEEPLINK_OPTIONS }, if: :abapay_khqr_deeplink?
     validates :preferred_payment_option, inclusion: { in: PAYMENT_OPTIONS }
+    validates :preferred_credentials_on_file_kind, inclusion: { in: Spree::PaymentSources::PaywayV2::KINDS }, allow_blank: true
+    validates :preferred_credentials_currency, inclusion: { in: %w[USD KHR] }, allow_blank: true, if: :credentials_on_file?
+
+    def credentials_on_file?
+      preferred_credentials_on_file_kind.present?
+    end
+
+    # override: true even with no kind set, so items linked before admin cleared it still sync and can be removed.
+    def support_payment_sources? = true
+
+    # override
+    def payment_source_link_kind = preferred_credentials_on_file_kind.presence
+
+    # override
+    def start_payment_source_link(user:, platform: nil)
+      Vpago::PaymentSources::PaywayV2::StartLink.call(payment_method: self, user: user, platform: platform)
+    end
+
+    # override
+    def activate_payment_source(attempt)
+      Vpago::PaymentSources::PaywayV2::Activate.call(payment_method: self, attempt: attempt)
+    end
+
+    # override
+    def renew_payment_source(payment_source)
+      Vpago::PaymentSources::PaywayV2::StartRenew.call(payment_source: payment_source)
+    end
+
+    def credentials_currency
+      preferred_credentials_currency.presence || DEFAULT_CREDENTIALS_CURRENCY
+    end
 
     def reviewing_mode?
       preferred_reviewing_mode

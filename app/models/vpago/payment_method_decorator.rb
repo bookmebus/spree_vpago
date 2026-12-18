@@ -58,6 +58,17 @@ module Vpago
       nil
     end
 
+    # Saved accounts and cards (Spree::PaymentSource) a customer links once and pays with later.
+    # A gateway that offers them overrides these, as Spree::Gateway::PaywayV2 does.
+    def support_payment_sources? = false
+
+    # The "Link" choice this method offers (e.g. 'account', 'card'); nil when it offers none.
+    def payment_source_link_kind = nil
+
+    def start_payment_source_link(user:, platform: nil) = raise(::NotImplementedError)
+    def activate_payment_source(attempt) = raise(::NotImplementedError)
+    def renew_payment_source(payment_source) = raise(::NotImplementedError)
+
     def vpago_payment?
       self.class.vpago_payments.include?(type)
     end
