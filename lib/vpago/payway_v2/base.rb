@@ -52,12 +52,21 @@ module Vpago
         @payment.order.email.presence || ENV.fetch('DEFAULT_EMAIL_FOR_PAYMENT', nil)
       end
 
+      # optional
       def first_name
-        @payment.order.billing_address&.first_name&.strip
+        sanitize_name(@payment.order.billing_address&.first_name)
       end
 
+      # optional
       def last_name
-        @payment.order.billing_address&.last_name&.strip
+        sanitize_name(@payment.order.billing_address&.last_name)
+      end
+
+      # ABA rejects the whole purchase when a name has non-ASCII letters (e.g. Khmer) or
+      # special characters. Both fields are optional, so we drop what ABA can't take and
+      # omit the field when nothing is left, rather than fail the payment.
+      def sanitize_name(name)
+        name.to_s.gsub(/[^A-Za-z0-9 ._-]/, '').squish.first(100).strip.presence
       end
 
       def return_url
