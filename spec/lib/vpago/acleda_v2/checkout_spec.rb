@@ -112,6 +112,24 @@ RSpec.describe Vpago::AcledaV2::Checkout do
     end
   end
 
+  context 'when the bank times out' do
+    before { allow(checkout).to receive(:open_session).and_raise(Faraday::TimeoutError, 'execution expired') }
+
+    it 'is failed with the connection error instead of raising' do
+      checkout.call
+
+      expect(checkout.failed?).to be true
+      expect(checkout.error_message).to eq('execution expired')
+    end
+
+    it 'has no gateway params or deep link to read' do
+      checkout.call
+
+      expect(checkout.gateway_params).to eq({})
+      expect(checkout.deeplink_url).to be_nil
+    end
+  end
+
   context 'when the bank returns 200 with a non-zero result code' do
     let(:response_status) { 200 }
     let(:response_body) { { result: { code: 1, errorDetails: 'INVALID_HASH' } }.to_json }

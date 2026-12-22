@@ -20,6 +20,10 @@ module Vpago
         update_payment_source
 
         self
+      # A timeout or connection error leaves no response to read, so the checkout page must take its failed path.
+      rescue Faraday::Error => e
+        @error_message = e.message
+        self
       end
 
       def failed?
