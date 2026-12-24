@@ -27,11 +27,12 @@ Spree::Core::Engine.add_routes do
     end
   end
 
-  # Saved ABA accounts and cards (PayWay Credentials on File): the card form and ABA's callback.
+  # Saved accounts and cards: the link page the app opens, and the gateway's callback.
   resource :vpago_payment_sources, only: [] do
     collection do
-      get :link_card
-      get :link_card_done
+      get :link
+      get :link_status
+      get :link_success
       post :callback
     end
   end

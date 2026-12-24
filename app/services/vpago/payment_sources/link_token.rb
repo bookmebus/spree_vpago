@@ -13,7 +13,9 @@ module Vpago
       CALLBACK_GRACE = 1.day
       # previous_expires_at: the item's expiry when a renewal started, so Activate can tell an
       # approved renewal from ABA reporting the token before approval.
-      KEYS = %i[user_id payment_method_id kind request_id payment_source_id previous_expires_at].freeze
+      # platform: web|android|ios, so the link page shows a QR on web and opens the bank's app on a
+      # phone, and only a phone gets a return deeplink.
+      KEYS = %i[user_id payment_method_id kind request_id payment_source_id previous_expires_at platform].freeze
 
       def self.generate(**attempt)
         payload = attempt.slice(*KEYS).compact.stringify_keys.merge('exp' => EXPIRES_IN.from_now.to_i)

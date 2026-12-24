@@ -1,0 +1,36 @@
+<% scope = 'spree.vpago.payment_sources.link' %>
+
+<div data-link-state="active">
+  <h1><%= t(@link_page.renewal ? :renew_title : :link_title, scope: scope) %></h1>
+  <p data-link-countdown></p>
+
+  <% if @link_page.on_phone || @link_page.qr_string.blank? %>
+    <p><%= vpago_link_approve_message(@link_page) %></p>
+  <% end %>
+
+  <% if @link_page.qr_string.present? %>
+    <%= vpago_link_qr_svg(@link_page.qr_string) %>
+    <p><%= vpago_link_scan_message(@link_page) %></p>
+  <% end %>
+</div>
+
+<div data-link-state="checking" hidden>
+  <h1><%= t(:checking_title, scope: scope) %></h1>
+  <p><%= t(:checking_message, scope: scope) %></p>
+</div>
+
+<div data-link-state="approved" hidden>
+  <h1><%= t(:done_title, scope: scope) %></h1>
+</div>
+
+<div data-link-state="expired" hidden>
+  <h1><%= t(:qr_expired_title, scope: scope) %></h1>
+  <p><%= t(:qr_expired_message, scope: scope) %></p>
+</div>
+
+<div data-link-state="failed" hidden>
+  <h1><%= t(:failed_title, scope: scope) %></h1>
+  <p><%= t(:failed_message, scope: scope) %></p>
+</div>
+
+<%= render 'spree/vpago_payment_sources/link_account_script' %>

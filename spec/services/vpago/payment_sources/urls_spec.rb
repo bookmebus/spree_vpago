@@ -7,8 +7,14 @@ RSpec.describe Vpago::PaymentSources::Urls do
   end
 
   it 'builds the account-level pages on PAYMENT_BASE_URL' do
-    expect(described_class.link_card_url('abc')).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/link_card?token=abc'
+    expect(described_class.link_status_url('abc')).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/link_status?token=abc'
+    expect(described_class.link_success_url).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/link_success'
     expect(described_class.callback_url('abc')).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/callback?token=abc'
-    expect(described_class.link_card_done_url).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/link_card_done'
+  end
+
+  it "carries the request's locale to the link page, which has no signed-in user" do
+    I18n.with_locale(:km) do
+      expect(described_class.link_url('abc')).to eq 'https://staging-server.bookme.plus/vpago_payment_sources/link?locale=km&token=abc'
+    end
   end
 end
