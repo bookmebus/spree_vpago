@@ -3,6 +3,25 @@
 
 en:
   spree:
+    acleda_type: "Payment Type"
+    acleda_company_name: "Product Name in ACLEDA view"
+    acleda_payment_card: "Payment Card (only required for XPAY-MPGS)"
+    payment_process_failed: "Payment process failed"
+    insufficient_payment_amount_to_cover_the_total: "Payment amount is insufficient to cover the total"
+    qr_code: "QR code"
+    open_checkout: "Open Checkout"
+    sync_capture: "Sync capture from ABA"
+    admin:
+      orders:
+        suspicious_orders: "Suspicious Orders"
+        outstanding_balance: "Outstanding Balance"
+        payments: "Payments"
+        payment_number: "Payment Number"
+        email_or_phone: "Email / Phone Number"
+        payments_count:
+          one: "1 Payment"
+          other: "%{count} Payments"
+        payments_for_order: "Payments for %{number}"
     vpago:
       payments:
         check_and_heal: "Auto correct"
@@ -17,5 +36,27 @@ en:
         failed_require_updated_reason: "You must provide update reason"
         payment_found_with_result: "Found payment with result: %{result}"
         payment_not_found_with_error: "Payment not found with error: %{error}"
+        gateway_timeout: "The payment gateway did not respond in time. Please try again shortly."
         query_status: "Query payment status"
         confirm_manual_update: "Are you sure to update this order to complete"
+      payment_sources:
+        link:
+          link_title: "Link your account"
+          renew_title: "Renew your account"
+          scan_to_link_html: "Scan above QR code with %{app} to link account."
+          scan_to_renew_html: "Scan above QR code with %{app} to renew account."
+          scan_on_any_phone_html: "Open %{app} on any phone and scan this code."
+          or_scan_qr: "Or scan the QR code"
+          expires_in: "Expires in"
+          approve_in_app_html: "Approve the request in %{app}, then come back here."
+          checking_title: "Confirming your approval…"
+          checking_message: "This takes a few seconds."
+          qr_expired_title: "QR code expired"
+          qr_expired_message: "Close this and start again to get a new code."
+          failed_title: "Couldn't link your account"
+          failed_message: "Close this and try again."
+          done_title: "Linked successfully"
+          done_message: "You can close this page and return to the app."
+          link_expired_title: "This link has expired"
+          link_expired_message: "Go back to the app and start again."
+          link_failed_title: "Couldn't start linking"

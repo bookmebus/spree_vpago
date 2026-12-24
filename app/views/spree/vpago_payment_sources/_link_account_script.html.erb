@@ -1,0 +1,101 @@
+<%#
+  Waits for the customer to approve in the bank's app: counts down to the QR's expiry, polls
+  link_status, and goes to link_success once linked. On a phone it opens the bank's app first; the
+  app's webview hands that deeplink to the OS. Coming back to the page checks at once and shows
+  "checking", so the stale QR isn't what the customer sees while the bank confirms.
+
+  Expects the page to mark its blocks with data-link-state="active|checking|approved|expired|failed"
+  and the countdown with data-link-countdown.
+%>
+<%= javascript_tag nonce: true do %>
+  (function () {
+    var statusUrl = <%= raw Vpago::PaymentSources::Urls.link_status_url(@link_page.link_token).to_json %>;
+    var successUrl = <%= raw Vpago::PaymentSources::Urls.link_success_url.to_json %>;
+    var deeplink = <%= raw (@link_page.on_phone ? @link_page.deeplink : nil).to_json %>;
+    var expiresAt = <%= (@link_page.expires_at.to_f * 1000).to_i %>;
+    var POLL_EVERY_MS = 3000;
+    // Long enough to read "approved" before the frame closes.
+    var APPROVED_FOR_MS = 1000;
+    var ticker;
+    var poller;
+    var polling = false;
+    var stopped = false;
+    var state = 'active';
+
+    function show(next) {
+      state = next;
+      document.querySelectorAll('[data-link-state]').forEach(function (block) {
+        block.hidden = block.dataset.linkState !== next;
+      });
+    }
+
+    function stop(next) {
+      stopped = true;
+      clearInterval(ticker);
+      clearTimeout(poller);
+      if (next) show(next);
+    }
+
+    function pollLater() {
+      if (!stopped) poller = setTimeout(poll, POLL_EVERY_MS);
+    }
+
+    // Against expiresAt, not by counting ticks, so a throttled background tab still expires on time.
+    function tick() {
+      var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+      var text = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      document.querySelectorAll('[data-link-countdown]').forEach(function (el) { el.textContent = text; });
+      if (left === 0) stop('expired');
+    }
+
+    function poll() {
+      if (stopped || polling) return;
+      clearTimeout(poller);
+      polling = true;
+
+      fetch(statusUrl, { headers: { Accept: 'application/json' } })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          if (stopped) return;
+          if (data.status === 'linked') {
+            stop('approved');
+            setTimeout(function () { window.location.replace(successUrl); }, APPROVED_FOR_MS);
+          } else if (data.status === 'pending') {
+            if (state === 'checking') show('active');
+            pollLater();
+          } else {
+            stop(data.status === 'expired' ? 'expired' : 'failed');
+          }
+        })
+        // A network blip: the next poll asks again.
+        .catch(function () {
+          if (state === 'checking') show('active');
+          pollLater();
+        })
+        .finally(function () { polling = false; });
+    }
+
+    // Once per attempt: a reload after the customer came back (Android may recreate the webview)
+    // must not send them to the bank's app again. One key, so finished attempts don't pile up.
+    function openBankAppOnce() {
+      if (!deeplink) return;
+      try {
+        if (localStorage.getItem('vpago_link_opened') === statusUrl) return;
+        localStorage.setItem('vpago_link_opened', statusUrl);
+      } catch (e) { /* storage blocked: open anyway */ }
+      window.location.href = deeplink;
+    }
+
+    // Back from the bank's app (or to this tab): ask now rather than at the next poll.
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || stopped) return;
+      show('checking');
+      poll();
+    });
+
+    tick();
+    ticker = setInterval(tick, 1000);
+    pollLater();
+    openBankAppOnce();
+  })();
+<% end %>
