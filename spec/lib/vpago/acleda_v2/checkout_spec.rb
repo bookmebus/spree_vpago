@@ -164,5 +164,24 @@ RSpec.describe Vpago::AcledaV2::Checkout do
         expect(xpay_transaction).not_to have_key(:callBackUrl)
       end
     end
+
+    context 'when order currency is KHR' do
+      let(:order) { create(:order, number: 'R131576461', currency: 'KHR') }
+      let(:payment) do
+        create(:acleda_v2_payment, number: 'PJ0MYD2Y', order: order, payment_method: payment_method, amount: 4000)
+      end
+      let(:response_body) do
+        { result: { code: 0, sessionid: 'sess-khr', xTran: { paymentTokenid: 'tok-khr' } } }.to_json
+      end
+
+      it 'sends KHR in openSessionV2 and gateway_params with 2-decimal amount pending UAT verification' do
+        expect(xpay_transaction[:purchaseCurrency]).to eq('KHR')
+        expect(xpay_transaction[:purchaseAmount]).to eq('4000.00')
+
+        checkout.call
+        expect(checkout.gateway_params[:currencytype]).to eq('KHR')
+        expect(checkout.gateway_params[:amount]).to eq('4000.00')
+      end
+    end
   end
 end

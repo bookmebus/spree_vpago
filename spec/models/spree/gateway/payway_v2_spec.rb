@@ -32,6 +32,16 @@ RSpec.describe Spree::Gateway::PaywayV2, type: :model do
 
       expect(gateway.errors[:preferred_payment_option]).to be_present
     end
+
+    it 'disallows KHR for wechat and alipay' do
+      %w[wechat alipay].each do |option|
+        gateway = build(:payway_v2_gateway, preferred_payment_option: option, supported_currencies: %w[USD KHR])
+        gateway.validate
+
+        expect(gateway.errors[:supported_currencies]).to be_present
+        expect(gateway.supports_currency?('KHR')).to be false
+      end
+    end
   end
 
   describe '#support_pre_auth?' do
@@ -503,6 +513,25 @@ RSpec.describe Spree::Gateway::PaywayV2, type: :model do
         expect(payout3.reload.confirmed?).to be true
 
         expect(payment_method.send(:payout_total_from_response, payment)).to be 12.0
+      end
+    end
+
+    context 'when KHR payout response uses integer strings' do
+      let(:khr_order) { create(:order, currency: 'KHR') }
+      let(:khr_payment) { create(:payment, order: khr_order, payment_method: payment_method, amount: 4000) }
+      let!(:khr_payout) { create(:payout, payment: khr_payment, amount: 4000, state: :created) }
+
+      before do
+        khr_payment.transaction_response = { 'payout' => [{ 'amt' => '4000' }] }
+        khr_payment.save!
+      end
+
+      it 'confirms the KHR payout' do
+        success, params = payment_method.send(:confirm_payouts, khr_payment)
+
+        expect(success).to be true
+        expect(params).to eq(payout_total: 4000.0, expect_payout_total: 4000.0)
+        expect(khr_payout.reload.confirmed?).to be true
       end
     end
   end

@@ -36,6 +36,33 @@ module Vpago
         Spree::Gateway::AcledaV2::MODES
       end
 
+      def available_supported_currencies(payment_method = nil)
+        store_currencies = if respond_to?(:current_store) && current_store.respond_to?(:supported_currencies_list)
+                             current_store.supported_currencies_list.map(&:iso_code)
+                           else
+                             []
+                           end
+        configured = payment_method.respond_to?(:supported_currencies) ? payment_method.supported_currencies : []
+        (%w[USD KHR] + store_currencies + configured).map { |code| code.to_s.strip.upcase }.compact_blank.uniq
+      end
+
+      def supported_currencies_checkboxes(form)
+        object = form.object
+        selected = object.respond_to?(:supported_currencies) ? object.supported_currencies : []
+        field_name = "#{form.object_name}[supported_currencies][]"
+        hidden = hidden_field_tag(field_name, '', id: nil)
+
+        checkboxes = available_supported_currencies(object).map do |code|
+          input_id = "#{form.object_name}_supported_currencies_#{code.downcase}"
+          content_tag(:div, class: 'form-check form-check-inline my-1') do
+            check_box_tag(field_name, code, selected.include?(code), id: input_id, class: 'form-check-input') +
+              label_tag(input_id, code, class: 'form-check-label')
+          end
+        end
+
+        content_tag(:div, safe_join([hidden] + checkboxes), class: 'mt-1', data: { hook: 'supported_currencies' })
+      end
+
       def preference_field_for(form, field, options)
         case field
         when 'preferred_acleda_type'
@@ -57,6 +84,8 @@ module Vpago
           return form.select(:preferred_acleda_v2_mode, available_acleda_v2_modes, {}, class: 'fullwidth select2')
         when 'preferred_platform_bits'
           return form.select(:platforms, Spree::PaymentMethod::PLATFORM_BITS.keys, { include_hidden: true }, multiple: true, class: 'fullwidth select2')
+        when 'preferred_supported_currencies'
+          return supported_currencies_checkboxes(form)
         end
         super
       end

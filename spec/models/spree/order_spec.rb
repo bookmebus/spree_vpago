@@ -150,6 +150,7 @@ RSpec.describe Spree::Order, type: :model do
         allow(order).to receive(:early_adopter?).and_return(true)
         allow(order).to receive(:required_payway_payout?).and_return(false)
         allow(allowed_method).to receive(:available_for_order?).with(order).and_return(true)
+        allow(allowed_method).to receive(:supports_currency?).with(order.currency).and_return(true)
         allow(blocked_method).to receive(:available_for_order?).with(order).and_return(false)
       end
 
@@ -176,6 +177,7 @@ RSpec.describe Spree::Order, type: :model do
         allow(order).to receive(:early_adopter?).and_return(false)
         allow(order).to receive(:required_payway_payout?).and_return(false)
         allow(allowed_method).to receive(:available_for_order?).with(order).and_return(true)
+        allow(allowed_method).to receive(:supports_currency?).with(order.currency).and_return(true)
         allow(blocked_method).to receive(:available_for_order?).with(order).and_return(false)
       end
 
@@ -203,6 +205,7 @@ RSpec.describe Spree::Order, type: :model do
         allow(order).to receive(:ticket_seller?).and_return(true)
         allow(order).to receive(:required_payway_payout?).and_return(false)
         allow(allowed_method).to receive(:available_for_order?).with(order).and_return(true)
+        allow(allowed_method).to receive(:supports_currency?).with(order.currency).and_return(true)
         allow(blocked_method).to receive(:available_for_order?).with(order).and_return(false)
       end
 
@@ -231,6 +234,7 @@ RSpec.describe Spree::Order, type: :model do
         allow(order).to receive(:ticket_seller?).and_return(true)
         allow(order).to receive(:required_payway_payout?).and_return(false)
         allow(allowed_method).to receive(:available_for_order?).with(order).and_return(true)
+        allow(allowed_method).to receive(:supports_currency?).with(order.currency).and_return(true)
         allow(blocked_method).to receive(:available_for_order?).with(order).and_return(false)
       end
 

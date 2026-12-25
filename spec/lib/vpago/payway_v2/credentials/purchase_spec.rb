@@ -52,4 +52,23 @@ RSpec.describe Vpago::PaywayV2::Credentials::Purchase do
 
     expect(client.params[:amount]).to eq '99.00'
   end
+
+  context 'when payment currency is KHR' do
+    let(:order) { create(:order, currency: 'KHR') }
+    let(:payment) { create(:payway_v2_payment, order: order, payment_method: payment_method, amount: 4000.0) }
+
+    it 'formats KHR amount as a whole integer, sends KHR currency, and ignores USD transaction_fee_fix' do
+      payment_method.update!(preferred_transaction_fee_fix: '1', preferred_transaction_fee_percentage: '0')
+
+      expect(client.params[:amount]).to eq '4000'
+      expect(client.params[:currency]).to eq 'KHR'
+
+      signed = [
+        '20261210101010', 'contigoasia', payment.number, '4000', 'KHR', '', 'BMPctid0001', 'PWT1',
+        client.first_name, client.last_name, client.email, client.phone, 'purchase', client.return_url, '',
+        client.return_params, client.payout, 'CITU_FLEX', ''
+      ].join
+      expect(client.request_body[:hash]).to eq payway_hash(payment_method.preferred_api_key, signed)
+    end
+  end
 end

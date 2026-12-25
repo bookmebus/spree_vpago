@@ -110,4 +110,17 @@ RSpec.describe Vpago::PaywayV2::PreAuthCompleter do
       end
     end
   end
+
+  describe '#merchant_auth' do
+    context 'when payment currency is KHR' do
+      let(:khr_order) { create(:order, currency: 'KHR') }
+      let(:payment) { create(:payway_v2_payment, order: khr_order, payment_method: payment_method, amount: 4000.0) }
+
+      it 'sends complete_amount as a whole-number KHR string' do
+        parsed = JSON.parse(subject.merchant_auth)
+
+        expect(parsed['complete_amount']).to eq '4000'
+      end
+    end
+  end
 end

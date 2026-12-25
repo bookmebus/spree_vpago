@@ -47,13 +47,14 @@ module Vpago
 
     def validated?(payout)
       return false if payout.payout_profile.preferred_merchant_id != payment.payment_method.preferred_merchant_id
+      return false unless payout.payout_profile.supports_currency?(payment.currency)
 
       true
     end
 
     def vendor_payouts
       line_items.each_with_object([]) do |line_item, payouts|
-        payout_profile = line_item.active_payway_payout_profiles.first
+        payout_profile = select_payout_profile(line_item.active_payway_payout_profiles)
         next unless payout_profile.present?
 
         total_confirmed_payouts = line_item.confirmed_payouts_for_vendor.sum(:amount)
@@ -86,7 +87,7 @@ module Vpago
       shipments.each_with_object([]) do |shipment, payouts|
         next unless shipment.selected_shipping_rate.handle_by_vendor?
 
-        payout_profile = shipment.selected_shipping_rate.active_payway_payout_profiles.first
+        payout_profile = select_payout_profile(shipment.selected_shipping_rate.active_payway_payout_profiles)
         next unless payout_profile.present?
 
         total_confirmed_payouts = shipment.confirmed_payouts_for_vendor.sum(:amount)
@@ -146,7 +147,17 @@ module Vpago
     #
     # Final amount: 2.51$
     def round_up(amount)
+      return amount.ceil.to_f if payment.currency.to_s.upcase == 'KHR'
+
       (amount * 100).ceil / 100.0
+    end
+
+    private
+
+    # Prefer a profile whose account currency matches the payment currency when multiple
+    # active profiles exist; falling back to `.first` lets `#validated?` reject a mismatch.
+    def select_payout_profile(profiles)
+      profiles.find { |profile| profile.supports_currency?(payment.currency) } || profiles.first
     end
   end
 end

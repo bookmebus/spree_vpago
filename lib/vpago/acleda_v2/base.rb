@@ -18,6 +18,8 @@ module Vpago
         @payment.number
       end
 
+      # Kept at 2 decimals for both USD and KHR until ACLEDA UAT confirms whether
+      # openSessionV2 expects integer ("4000") or decimal ("4000.00") KHR amounts.
       def amount
         format('%.2f', @payment.amount)
       end

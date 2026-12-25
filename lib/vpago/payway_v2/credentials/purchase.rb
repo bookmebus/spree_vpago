@@ -29,7 +29,6 @@ module Vpago
         def pwt = @saved_payment_source.pwt
         # The purchase API rejects the linking flag (Credentials::Base#token_flag).
         def token_flag = 'CITU_FLEX'
-        def currency = @payment.currency
 
         # Base#type answers 'pre-auth'/'purchase' for the checkout form's `type`.
         def purchase_type = type

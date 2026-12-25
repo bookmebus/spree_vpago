@@ -80,4 +80,35 @@ RSpec.describe Vpago::WingMiniApp::WebhookVerifier do
 
     expect(described_class.new(payload, mismatched_payment).valid?).to be false
   end
+
+  context 'when payment currency is KHR' do
+    let(:khr_payment) do
+      create(:wing_mini_app_payment, number: 'R000-KHR123', amount: 4000, order: create(:order, currency: 'KHR'))
+    end
+    let(:khr_fields) do
+      {
+        'orderRef' => khr_payment.number,
+        'debitAmount' => '4000.00',
+        'debitCcy' => 'KHR',
+        'transactionId' => '0002352252200039',
+        'transactionDate' => '2026-12-25 10:00:00'
+      }
+    end
+
+    it 'accepts a signed KHR payload with 2-decimal debitAmount' do
+      expect(described_class.new(signed_payload(khr_fields), khr_payment).valid?).to be true
+    end
+
+    it 'accepts a signed KHR payload with whole-number debitAmount' do
+      integer_fields = khr_fields.merge('debitAmount' => '4000')
+      expect(described_class.new(signed_payload(integer_fields), khr_payment).valid?).to be true
+    end
+
+    it 'accepts a KHR payload signed against 2 decimals when debitAmount arrives as a whole number' do
+      payload = signed_payload(khr_fields)
+      payload['debitAmount'] = '4000'
+
+      expect(described_class.new(payload, khr_payment).valid?).to be true
+    end
+  end
 end
