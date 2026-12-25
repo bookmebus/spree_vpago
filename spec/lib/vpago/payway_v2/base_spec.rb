@@ -149,6 +149,63 @@ RSpec.describe Vpago::PaywayV2::Base do
     end
   end
 
+  describe '#currency' do
+    it 'returns the uppercased payment currency' do
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_payment, order: order)
+
+      expect(described_class.new(payment).currency).to eq 'KHR'
+    end
+  end
+
+  describe '#amount' do
+    it 'formats USD amounts with two decimal places' do
+      order = create(:order, currency: 'USD')
+      payment = create(:payway_payment, order: order, amount: 29.9)
+
+      expect(described_class.new(payment).amount).to eq '29.90'
+    end
+
+    it 'formats KHR amounts as whole numbers without decimals' do
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_payment, order: order, amount: 4000.0)
+
+      expect(described_class.new(payment).amount).to eq '4000'
+    end
+
+    it 'does not add USD transaction_fee_fix onto KHR amounts' do
+      payment_method = create(:payway_v2_gateway, preferred_transaction_fee_fix: '1.50', preferred_transaction_fee_percentage: '0')
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_v2_payment, order: order, payment_method: payment_method, amount: 4000.0)
+
+      base = described_class.new(payment)
+      expect(base.transaction_fee_fix).to eq 0.0
+      expect(base.amount).to eq '4000'
+    end
+
+    it 'still applies transaction_fee_percentage to KHR amounts' do
+      payment_method = create(:payway_v2_gateway, preferred_transaction_fee_fix: '1.50', preferred_transaction_fee_percentage: '2.5')
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_v2_payment, order: order, payment_method: payment_method, amount: 4000.0)
+
+      expect(described_class.new(payment).amount).to eq '4100'
+    end
+
+    it 'enforces ABA minimum of 100 KHR' do
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_payment, order: order, amount: 50.0)
+
+      expect { described_class.new(payment).amount }.to raise_error(ArgumentError, /at least 100 KHR/)
+    end
+
+    it 'accepts exactly 100 KHR' do
+      order = create(:order, currency: 'KHR')
+      payment = create(:payway_payment, order: order, amount: 100.0)
+
+      expect(described_class.new(payment).amount).to eq '100'
+    end
+  end
+
   describe '#hash_data' do
     let(:payment_method) { create(:payway_v2_gateway) }
     let(:payment) { create(:payway_payment, payment_method: payment_method) }
@@ -168,6 +225,7 @@ RSpec.describe Vpago::PaywayV2::Base do
     let(:return_url) { 'https://contigo.asia/webhook/payways/return' }
     let(:continue_success_url) { 'https://contigo.asia/webhook/payways/v2_continue?app_checkout=no&order_number=R127975733&tran_id=PFSG7VBE' }
     let(:return_deeplink) { 'eyJhbmRyb2lkX3NjaGVtZSI6ImJvb2ttZXBsdXM6Ly9jb250aWdvLmFzaWEvd2ViaG9vay9wYXl3YXlzL3YyX2NvbnRpbnVlP2FwcF9jaGVja291dD1ub1x1MDAyNm9yZGVyX2NoYW5uZWw9c3ByZWVcdTAwMjZvcmRlcl9udW1iZXI9UjIyNjIyNjU3NVx1MDAyNnRyYW5faWQ9UEYySU0yMVEiLCJpb3Nfc2NoZW1lIjoiYm9va21lcGx1czovL2NvbnRpZ28uYXNpYS93ZWJob29rL3BheXdheXMvdjJfY29udGludWU/YXBwX2NoZWNrb3V0PW5vXHUwMDI2b3JkZXJfY2hhbm5lbD1zcHJlZVx1MDAyNm9yZGVyX251bWJlcj1SMjI2MjI2NTc1XHUwMDI2dHJhbl9pZD1QRjJJTTIxUSJ9' }
+    let(:currency) { 'USD' }
     let(:return_params) { "{\"tran_id\":\"PFSG7VBE\"}" }
 
     before do
@@ -184,6 +242,7 @@ RSpec.describe Vpago::PaywayV2::Base do
       allow(subject).to receive(:return_url).and_return(return_url)
       allow(subject).to receive(:continue_success_url).and_return(continue_success_url)
       allow(subject).to receive(:return_deeplink).and_return(return_deeplink)
+      allow(subject).to receive(:currency).and_return(currency)
       allow(subject).to receive(:return_params).and_return(return_params)
     end
 
@@ -205,6 +264,7 @@ RSpec.describe Vpago::PaywayV2::Base do
           return_url,
           continue_success_url,
           return_deeplink,
+          currency,
           return_params,
           '1'
         ].join(""))
@@ -231,10 +291,22 @@ RSpec.describe Vpago::PaywayV2::Base do
           return_url,
           continue_success_url,
           return_deeplink,
+          currency,
           return_params,
           payout,
           '1'
         ].join(""))
+      end
+    end
+
+    context 'when currency is KHR' do
+      let(:currency) { 'KHR' }
+      let(:amount) { '4000' }
+
+      it 'places KHR between return_deeplink and return_params' do
+        allow(subject).to receive(:payout).and_return(nil)
+
+        expect(subject.hash_data).to include("#{return_deeplink}KHR#{return_params}")
       end
     end
   end

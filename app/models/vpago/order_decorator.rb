@@ -1,5 +1,5 @@
 module Vpago
-  module OrderDecorator
+  module OrderDecorator # rubocop:disable Metrics/ModuleLength
     extend Spree::DisplayMoney
 
     money_methods :order_adjustment_total, :shipping_discount
@@ -91,9 +91,32 @@ module Vpago
                             payment_methods.available_on_front_end.select { |pm| pm.available_for_order?(self) }
                           end
 
-        payment_methods = payment_methods.select(&:support_payout?) if required_payway_payout?
+        payment_methods = Vpago::PaymentMethods::FilterByCurrency.new(payment_methods: payment_methods, currency: currency).execute
+        if required_payway_payout?
+          payment_methods = if payway_payout_profiles_support_currency?(currency)
+                              payment_methods.select do |pm|
+                                pm.support_payout? && (pm.default_payout_profile.nil? || pm.default_payout_profile.supports_currency?(currency))
+                              end
+                            else
+                              []
+                            end
+        end
         payment_methods
       end
+    end
+
+    def payway_payout_profiles_support_currency?(currency_code = currency)
+      line_items_ok = line_items.all? do |line_item|
+        !line_item.required_payway_payout? ||
+          line_item.required_active_payout_profiles.payway.any? { |profile| profile.supports_currency?(currency_code) }
+      end
+
+      shipments_ok = shipments.all? do |shipment|
+        !shipment.required_payway_payout? ||
+          shipment.selected_shipping_rate.required_active_payout_profiles.payway.any? { |profile| profile.supports_currency?(currency_code) }
+      end
+
+      line_items_ok && shipments_ok
     end
 
     def early_adopter?

@@ -104,6 +104,26 @@ RSpec.describe Vpago::PaywayV2::TransactionStatusV2 do
 
       expect(subject.captured_in_full?).to be false
     end
+
+    context 'when payment currency is KHR' do
+      let(:khr_order) { create(:order, currency: 'KHR') }
+      let(:payment) { create(:payment, order: khr_order, payment_method: payment_method, amount: 4000) }
+
+      before { allow(subject).to receive(:amount).and_call_original }
+
+      it 'is true for integer, float, and string KHR total_amount values matching 4000' do
+        [4000, 4000.0, '4000', '4000.00'].each do |reported|
+          stub_data('payment_status' => 'APPROVED', 'total_amount' => reported)
+          expect(subject.captured_in_full?).to be true
+        end
+      end
+
+      it 'is false when KHR total_amount does not match' do
+        stub_data('payment_status' => 'APPROVED', 'total_amount' => 3900)
+
+        expect(subject.captured_in_full?).to be false
+      end
+    end
   end
 
   describe '#error_message' do

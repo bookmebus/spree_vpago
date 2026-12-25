@@ -14,9 +14,12 @@ module Spree
 
     belongs_to :vendor, class_name: 'Spree::Vendor', optional: true, inverse_of: :payout_profiles
 
+    preference :currency, :string, default: 'USD'
+
     validates :type, presence: true
     validates :name, presence: true
     validates :bank_account_number, presence: true, uniqueness: { scope: %i[type vendor_id] }
+    validate :validate_preferred_currency
 
     scope :payway, -> { where(type: 'Spree::PayoutProfiles::PaywayV2') }
     scope :verified, -> { where.not(verified_at: nil) }
@@ -41,6 +44,15 @@ module Spree
 
     def bank_name
       'None'
+    end
+
+    def currency
+      preferred_currency.to_s.strip.upcase.presence || 'USD'
+    end
+
+    def supports_currency?(code)
+      normalized = code.to_s.strip.upcase
+      normalized.present? && currency == normalized
     end
 
     def display_name
@@ -86,6 +98,13 @@ module Spree
     end
 
     private
+
+    def validate_preferred_currency
+      code = preferred_currency.to_s.strip.upcase
+      return if code.blank? || ::Money::Currency.find(code).present?
+
+      errors.add(:preferred_currency, :inclusion, value: code)
+    end
 
     def ensure_default_exists_and_clear_vendor
       if default?

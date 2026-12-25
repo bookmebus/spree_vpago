@@ -2,6 +2,7 @@ module Spree
   class Gateway::PaywayV2 < PaymentMethod
     ABAPAY_KHQR_DEEPLINK_OPTIONS = %w[open_both open_deeplink_only open_checkout_url_only].freeze
     PAYMENT_OPTIONS = %w[abapay_khqr_deeplink abapay_khqr cards wechat alipay google_pay].freeze
+    KHR_UNSUPPORTED_PAYMENT_OPTIONS = %w[wechat alipay].freeze
 
     preference :host, :string
     preference :api_key, :string
@@ -28,6 +29,18 @@ module Spree
     validates :preferred_payment_option, inclusion: { in: PAYMENT_OPTIONS }
     validates :preferred_credentials_on_file_kind, inclusion: { in: Spree::PaymentSources::PaywayV2::KINDS }, allow_blank: true
     validates :preferred_credentials_currency, inclusion: { in: %w[USD KHR] }, allow_blank: true, if: :credentials_on_file?
+    validate :validate_khr_payment_option
+
+    # ABA PayWay does not settle WeChat Pay or Alipay transactions in KHR.
+    def supports_currency?(currency)
+      return false if self.class.normalize_currency(currency) == 'KHR' && khr_unsupported_payment_option?
+
+      super
+    end
+
+    def khr_unsupported_payment_option?
+      KHR_UNSUPPORTED_PAYMENT_OPTIONS.include?(preferred_payment_option)
+    end
 
     def credentials_on_file?
       preferred_credentials_on_file_kind.present?
@@ -250,6 +263,12 @@ module Spree
     end
 
     private
+
+    def validate_khr_payment_option
+      return unless khr_unsupported_payment_option? && supported_currencies.include?('KHR')
+
+      errors.add(:supported_currencies, :khr_not_supported_for_payment_option, payment_option: preferred_payment_option)
+    end
 
     # A saved ABA account or card is charged by us; a checkout-form payment was already paid on
     # ABA's page, so it is only checked.

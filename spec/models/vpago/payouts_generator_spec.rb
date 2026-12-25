@@ -172,6 +172,39 @@ RSpec.describe Vpago::PayoutsGenerator do
         expect(subject.validated?(payout)).to be true
       end
     end
+
+    context 'when payout profile currency does not match payment currency' do
+      let(:khr_order) { create(:order, currency: 'KHR') }
+      let(:payment) do
+        create(:payway_v2_payment, order: khr_order, amount: 4000,
+                                   payment_method: create(:payway_v2_gateway, preferred_merchant_id: 'xxxx'))
+      end
+      let(:usd_profile) { create(:payway_payout_profile, preferred_merchant_id: 'xxxx', preferred_currency: 'USD') }
+      let(:khr_profile) { create(:payway_payout_profile, preferred_merchant_id: 'xxxx', preferred_currency: 'KHR') }
+
+      subject { described_class.new(payment) }
+
+      it 'returns false for a USD profile on a KHR payment' do
+        payout = create(:payout, payout_profile: usd_profile)
+
+        expect(subject.validated?(payout)).to be false
+      end
+
+      it 'returns true for a KHR profile on a KHR payment' do
+        payout = create(:payout, payout_profile: khr_profile)
+
+        expect(subject.validated?(payout)).to be true
+      end
+    end
+  end
+
+  describe '#round_up' do
+    it 'rounds up to whole riel when payment currency is KHR' do
+      khr_order = create(:order, currency: 'KHR')
+      khr_payment = create(:payway_v2_payment, order: khr_order, amount: 4000)
+
+      expect(described_class.new(khr_payment).round_up(1234.1)).to eq(1235.0)
+    end
   end
 
   describe '#vendor_payouts' do

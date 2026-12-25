@@ -14,7 +14,15 @@ module Vpago
 
       def find_payment_method(order:, params:)
         payment_method = order.available_payment_methods.find { |pm| pm.id.to_s == params[:payment_method_id]&.to_s }
-        return failure(nil, :payment_method_not_found) if payment_method.blank?
+
+        if payment_method.blank?
+          requested = Spree::PaymentMethod.find_by(id: params[:payment_method_id])
+          return failure(nil, :payment_method_currency_not_supported) if requested&.active? && !requested.supports_currency?(order.currency)
+
+          return failure(nil, :payment_method_not_found)
+        end
+
+        return failure(nil, :payment_method_currency_not_supported) unless payment_method.supports_currency?(order.currency)
 
         success(order: order, params: params, payment_method: payment_method)
       end

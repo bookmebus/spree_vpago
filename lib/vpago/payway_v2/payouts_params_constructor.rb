@@ -35,10 +35,11 @@ module Vpago
       end
 
       def format_payouts(payouts)
+        fmt = payment.currency.to_s.upcase == 'KHR' ? '%.0f' : '%.2f'
         payouts.map do |payout|
           {
             acc: payout[:acc],
-            amt: format('%.2f', payout[:amt])
+            amt: format(fmt, payout[:amt])
           }
         end
       end

@@ -21,6 +21,7 @@ module Vpago
         result[:email] = email unless email.nil?
         result[:phone] = phone unless phone.nil?
         result[:return_deeplink] = return_deeplink unless return_deeplink.nil?
+        result[:currency] = currency if currency.present?
         result[:view_type] = view_type unless view_type.nil?
         result[:payout] = payout unless payout.nil?
         result

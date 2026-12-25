@@ -34,5 +34,20 @@ RSpec.describe Vpago::PaywayV2::PayoutsParamsConstructor do
         { acc: default_payout_profile.bank_account_number, amt: '12.00' },
       ])
     end
+
+    context 'when order currency is KHR' do
+      let(:khr_store) { create(:store, default_currency: 'USD', supported_currencies: 'USD,KHR') }
+      let(:khr_payment_method) { create(:payway_v2_gateway, stores: [khr_store], supported_currencies: %w[USD KHR]) }
+      let(:order) { create(:order, store: khr_store, currency: 'KHR') }
+      let(:payment) { create(:payment, payment_method: khr_payment_method, order: order, amount: 4000) }
+
+      it 'formats payout amounts without decimals' do
+        allow(payment).to receive(:payouts).and_return(
+          double(includes: [double(payout_profile: payout_profile1, amount: BigDecimal('4000.0'))])
+        )
+
+        expect(subject.call).to eq([{ acc: payout_profile1.bank_account_number, amt: '4000' }])
+      end
+    end
   end
 end

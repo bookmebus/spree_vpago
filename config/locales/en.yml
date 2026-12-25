@@ -2,7 +2,12 @@
 # See https://github.com/svenfuchs/rails-i18n/tree/master/rails%2Flocale for starting points.
 
 en:
+  activerecord:
+    errors:
+      messages:
+        khr_not_supported_for_payment_option: "cannot include KHR when payment option is %{payment_option}"
   spree:
+    supported_currencies: "Supported Currencies"
     acleda_type: "Payment Type"
     acleda_company_name: "Product Name in ACLEDA view"
     acleda_payment_card: "Payment Card (only required for XPAY-MPGS)"

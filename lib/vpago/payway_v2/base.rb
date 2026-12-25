@@ -1,6 +1,8 @@
 module Vpago
   module PaywayV2
     class Base
+      MIN_KHR_AMOUNT = 100
+
       def initialize(payment, options = {})
         @options = options
         @payment = payment
@@ -23,11 +25,27 @@ module Vpago
         @payment.payment_method.preferences[:public_key]
       end
 
-      def amount
-        format('%.2f', @payment.amount + transaction_fee)
+      def currency
+        @payment.currency.presence&.upcase
       end
 
+      def khr?
+        currency == 'KHR'
+      end
+
+      def amount
+        total = @payment.amount + transaction_fee
+        raise ArgumentError, "PayWay KHR amount must be at least #{MIN_KHR_AMOUNT} KHR (got #{total})" if khr? && total < MIN_KHR_AMOUNT
+
+        format(khr? ? '%.0f' : '%.2f', total)
+      end
+
+      # `transaction_fee_fix` is configured on the gateway in USD. Adding it unscaled onto a KHR
+      # payment would mix currencies (e.g. adding 1 USD as 1 KHR); flat payment fees for KHR orders
+      # are converted via the order's locked exchange rate before the payment is created.
       def transaction_fee_fix
+        return 0.0 if khr?
+
         @payment.payment_method.preferences[:transaction_fee_fix].to_f
       end
 
@@ -150,6 +168,7 @@ module Vpago
         result += return_url if return_url.present?
         result += continue_success_url if continue_success_url.present?
         result += return_deeplink if return_deeplink.present?
+        result += currency if currency.present?
         result += return_params if return_params.present?
         result += payout if payout.present?
         result += skip_success_page.to_s if skip_success_page.present?

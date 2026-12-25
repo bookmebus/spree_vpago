@@ -255,5 +255,50 @@ RSpec.describe Vpago::Payments::FindOrCreate do
         expect { described_class.call(order: order, params: params) }.not_to(change { order.payments.reload.count })
       end
     end
+
+    context 'when enforcing currency compatibility' do
+      let(:store) { create(:store, default_currency: 'USD', supported_currencies: 'USD,KHR') }
+      let(:order) { create(:order, store: store, currency: 'KHR', total: 4000) }
+      let(:usd_only_gateway) do
+        create(:payway_v2_gateway, stores: [store], preferred_payment_option: 'abapay_khqr', supported_currencies: %w[USD])
+      end
+      let(:khr_gateway) do
+        create(:payway_v2_gateway, stores: [store], preferred_payment_option: 'abapay_khqr', supported_currencies: %w[USD KHR])
+      end
+
+      it 'rejects creating a payment when the payment method does not support the order currency' do
+        result = described_class.call(order: order, params: { payment_method_id: usd_only_gateway.id })
+
+        expect(result.success?).to be false
+        expect(result.error.value).to eq :payment_method_currency_not_supported
+        expect(order.reload.payments).to be_empty
+      end
+
+      it 'still rejects a currency mismatch even if available_payment_methods includes the gateway' do
+        allow(order).to receive(:available_payment_methods).and_return([usd_only_gateway])
+
+        result = described_class.call(order: order, params: { payment_method_id: usd_only_gateway.id })
+
+        expect(result.success?).to be false
+        expect(result.error.value).to eq :payment_method_currency_not_supported
+        expect(order.reload.payments).to be_empty
+      end
+
+      it 'creates a payment when the gateway supports KHR' do
+        result = described_class.call(order: order, params: { payment_method_id: khr_gateway.id })
+
+        expect(result.success?).to be true
+        expect(order.reload.payments.last.payment_method).to eq khr_gateway
+      end
+
+      it 'creates a payment for CashOn on a KHR order when unrestricted' do
+        cash_on = create(:cash_on_payment_method, stores: [store])
+
+        result = described_class.call(order: order, params: { payment_method_id: cash_on.id })
+
+        expect(result.success?).to be true
+        expect(order.reload.payments.last.payment_method).to eq cash_on
+      end
+    end
   end
 end

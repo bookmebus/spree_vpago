@@ -65,4 +65,16 @@ RSpec.describe Vpago::AcledaV2::Base do
       end
     end
   end
+
+  describe 'currency and amount formatting' do
+    context 'when order currency is KHR' do
+      let(:order) { create(:order, currency: 'KHR') }
+      let(:payment) { create(:acleda_v2_payment, order: order, amount: 4000) }
+
+      it 'passes KHR as purchase_currency and keeps 2-decimal formatting pending UAT verification' do
+        expect(base.purchase_currency).to eq('KHR')
+        expect(base.amount).to eq('4000.00')
+      end
+    end
+  end
 end
